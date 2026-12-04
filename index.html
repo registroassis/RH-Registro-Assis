@@ -5352,7 +5352,61 @@ function fBaixarPdf(r, nome){
   doc.autoTable({head:[r.cols], body:r.rows.map(l=>l.map(v=>String(v==null?'':v))), startY:68, styles:{fontSize:8.5, cellPadding:4}, headStyles:{fillColor:[27,42,74], textColor:255}, alternateRowStyles:{fillColor:[246,243,235]}, margin:{left:40,right:40}});
   doc.save(nome+'.pdf'); toast('Exportado: '+nome+'.pdf');
 }
+// PDF do descritivo em formato de lista: nome no topo e atividades logo abaixo, uma pessoa por página
+function fBaixarPdfDescritivo(ids, nome){
+  if(!window.jspdf || !window.jspdf.jsPDF){ toast('Biblioteca de PDF não carregou. Verifique a internet e recarregue (Ctrl+F5).','danger'); return; }
+  const doc=new window.jspdf.jsPDF({orientation:'portrait', unit:'pt', format:'a4'});
+  const W=595, H=842, M=44, NAVY=[27,42,74], GOLD=[176,141,87];
+  const hoje=new Date().toLocaleDateString('pt-BR');
+  const cabecalho=(c, cont)=>{
+    doc.setFillColor(...NAVY); doc.rect(0,0,W,cont?44:82,'F');
+    doc.setFillColor(...GOLD); doc.rect(0,cont?44:82,W,3,'F');
+    doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(cont?13:20);
+    doc.text(c.nome+(cont?' (continuação)':''), M, cont?28:38);
+    if(!cont){ doc.setFont('helvetica','normal'); doc.setFontSize(10.5); doc.setTextColor(225,215,190);
+      doc.text(fFuncao(c)+'  ·  '+setorNome(c.setorPrincipal), M, 60); }
+    return cont?66:106;
+  };
+  ids.forEach((id,idx)=>{
+    const c=fColab(id); const atvs=fAtvDe(id);
+    if(idx>0) doc.addPage();
+    let y=cabecalho(c,false);
+    const txtBk=a=>(a.backups||[]).length? a.backups.map(b=>fNomeBackup(b)+(b.nivel==='Apto'?'':' (em treinamento)')).join(', ') : 'não definido';
+    const comum = atvs.length && atvs.every(a=>txtBk(a)===txtBk(atvs[0]))? txtBk(atvs[0]) : null;
+    if(comum){ doc.setFont('helvetica','normal'); doc.setFontSize(10); doc.setTextColor(...NAVY);
+      const bl=doc.splitTextToSize('Backup (substituto): '+comum, W-2*M); doc.text(bl, M, y); y+=bl.length*13+8; }
+    doc.setTextColor(...NAVY); doc.setFont('helvetica','bold'); doc.setFontSize(11);
+    doc.text('Atividades e responsabilidades ('+atvs.length+')', M, y); y+=8;
+    doc.setDrawColor(...GOLD); doc.setLineWidth(0.8); doc.line(M,y,W-M,y); y+=16;
+    atvs.forEach(a=>{
+      const linhas=doc.splitTextToSize(a.titulo, W-2*M-24);
+      const bk=comum? '' : 'Backup: '+txtBk(a);
+      const extra=[]; if(a.obs) extra.push(...doc.splitTextToSize('Obs.: '+a.obs, W-2*M-24));
+      const alt=linhas.length*13+(bk?12:2)+extra.length*11+10;
+      if(y+alt>H-52){ doc.addPage(); y=cabecalho(c,true); }
+      doc.setDrawColor(...NAVY); doc.setLineWidth(0.9); doc.rect(M, y-8, 9, 9);
+      doc.setTextColor(30,30,40); doc.setFont('helvetica','normal'); doc.setFontSize(11);
+      doc.text(linhas, M+22, y);
+      let yy=y+(linhas.length-1)*13;
+      doc.setFontSize(8.5); doc.setTextColor(115,120,135);
+      if(bk){ yy+=12; doc.text(bk, M+22, yy); }
+      extra.forEach(l=>{ yy+=11; doc.text(l, M+22, yy); });
+      y=yy+(bk||extra.length? 14 : 19);
+    });
+    if(!atvs.length){ doc.setFont('helvetica','italic'); doc.setFontSize(10); doc.setTextColor(120); doc.text('Nenhuma atividade cadastrada.', M, y); }
+  });
+  const n=doc.getNumberOfPages();
+  for(let i=1;i<=n;i++){ doc.setPage(i); doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor(140);
+    doc.text('Registro de Imóveis de Assis/SP · Descritivo de Funções · '+hoje, M, H-24);
+    doc.text('Página '+i+' de '+n, W-M, H-24, {align:'right'}); }
+  doc.save(nome+'.pdf'); toast('Exportado: '+nome+'.pdf');
+}
 function exportarRelatorioFunc(tipo, fmt, colabId){
+  if(tipo==='desc' && fmt==='pdf'){
+    const ids = colabId? [colabId] : fAtivos().filter(c=>fAtvDe(c.id).length).map(c=>c.id);
+    if(!ids.length){ toast('Nenhuma atividade cadastrada.','info'); return; }
+    return fBaixarPdfDescritivo(ids, 'descritivo_'+(colabId? fNorm(fColab(colabId).nome).split(' ')[0] : 'colaboradores'));
+  }
   const r=funcRelatorioDados(tipo, colabId||''); const nome='descritivo_'+tipo+(colabId? '_'+fNorm(fColab(colabId).nome).split(' ')[0]:'');
   fmt==='pdf'? fBaixarPdf(r,nome) : fBaixarXlsx(r,nome);
 }
