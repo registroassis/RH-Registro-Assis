@@ -4993,9 +4993,32 @@ function fImportarInicial(){
     });
   }));
   logAudit('importacao','funcoes','Importou o descritivo inicial de funções: '+novas+' atividade(s).');
+  const comBackup = novas? fPreencherBackupsDasFerias(true) : 0;
   fSalvar(); renderContentOnly();
+  if(comBackup) toast('Backup preenchido em '+comBackup+' atividade(s), a partir das férias.');
   toast(novas? novas+' atividade(s) importada(s).' : 'Nada novo para importar.', novas?'success':'info');
   if(nao.length) toast('Não encontrei no cadastro: '+nao.join(', '), 'warning');
+}
+
+// ---- backups já cadastrados nas férias (campo "Backup (substituto)") ----
+function fBackupsDasFerias(colabId){
+  const ids=[]; S.ferias.forEach(f=>{
+    if(f.colaboradorId!==colabId || f.status==='Cancelada' || !f.backupId || f.backupId===colabId) return;
+    const b=fColab(f.backupId); if(b && b.status==='Ativo' && !ids.includes(f.backupId)) ids.push(f.backupId);
+  });
+  return ids;
+}
+function fAtividadesPreenchiveis(){
+  return S.atividades.filter(a=>{ const r=fColab(a.responsavelId); return r && r.status==='Ativo' && !(a.backups||[]).length && fBackupsDasFerias(a.responsavelId).length; });
+}
+function fPreencherBackupsDasFerias(silencioso){
+  let n=0; const quem=new Set();
+  fAtividadesPreenchiveis().forEach(a=>{
+    a.backups=fBackupsDasFerias(a.responsavelId).map(id=>({id, nivel:'Apto'})); n++; quem.add(a.responsavelId);
+  });
+  if(n){ logAudit('importacao','funcoes','Preencheu o backup de '+n+' atividade(s) de '+quem.size+' colaborador(es) a partir do substituto cadastrado nas férias.'); fSalvar(); }
+  if(!silencioso){ renderContentOnly(); toast(n? 'Backup preenchido em '+n+' atividade(s).' : 'Nenhuma atividade para preencher.', n?'success':'info'); }
+  return n;
 }
 
 // ---- tela principal ----
@@ -5022,7 +5045,9 @@ function funcInicio(){
   if(FUNC.busca) lista = lista.filter(c=>fNorm(c.nome).includes(fNorm(FUNC.busca)));
   if(FUNC.setor) lista = lista.filter(c=>c.setorPrincipal===FUNC.setor);
   const pend = fPendentesImportacao();
+  const pree = fAtividadesPreenchiveis().length;
   return `
+  ${pree? `<div class="card card-pad" style="margin-bottom:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;"><div><b>Backups já cadastrados nas férias</b><div class="small muted">${pree} atividade(s) estão sem backup, mas o colaborador já tem um substituto indicado nas férias. Posso preencher usando esses nomes (como "Apto"); atividades que já têm backup não são alteradas.</div></div><button class="btn btn-primary" onclick="fPreencherBackupsDasFerias()">Preencher backups</button></div>`:''}
   ${pend? `<div class="card card-pad" style="margin-bottom:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;"><div><b>Descritivo inicial pronto para importar</b><div class="small muted">${pend} atividade(s) da lista enviada ainda não estão no sistema. Responsável já vem preenchido; backup, grau de conhecimento e complexidade ficam em branco para a gestão definir.</div></div><button class="btn btn-primary" onclick="fImportarInicial()">Importar descritivo</button></div>`:''}
   <div class="grid grid-4" style="margin-bottom:16px;">
     <div class="stat-card card"><div class="label">Colaboradores cadastrados</div><div class="value">${comDesc}<span style="font-size:15px;font-weight:500;color:var(--ink-40);"> / ${ativos.length}</span></div><div class="sub">com descritivo / ativos</div></div>
