@@ -286,6 +286,8 @@ window.__fbReady = new Promise((resolve)=>{ window.__fbReadyResolve = resolve; }
 })();
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script>
 
 // ===================== SEED DATA (extraído da planilha RHU - 02 - Planejamento de Férias.xlsx) =====================
@@ -1711,7 +1713,7 @@ const STORAGE_KEY = 'rhu_db_v1'; // não usado mais (era do modo local antigo) �
 // O estado continua dividido em vários documentos menores (em vez de um blob único) para nunca esbarrar
 // no limite de tamanho de um documento e para permitir que o histórico cresça por anos.
 const RHU_DOC_NUCLEO = ['versao','setores','cargos','beneficios','tiposAusencia','config','usuarios','bloqueios','cenarios','ufespHistorico','folhaHistorica','sessao','_cartaoPontoImportado','_cartaoPontoHorasCorrigidas','_licencaCristianeCorrigida','ultimoBackupEm','_setorExtratoMigrado'];
-const RHU_DOC_LISTAS = ['colaboradores','ferias','ausencias','atestados','auditoria'];
+const RHU_DOC_LISTAS = ['colaboradores','ferias','ausencias','atestados','auditoria','atividades'];
 
 let BACKUPS_CACHE = [];
 let ERRO_ARMAZENAMENTO = false;  // true = não foi possível confirmar a conexão com o banco de dados —
@@ -1919,6 +1921,7 @@ async function restaurarBackupAutomatico(data){
 
 function migrateState(){
   if(!S.atestados) S.atestados = [];
+  if(!S.atividades) S.atividades = [];
   if(!S.tiposAusencia) S.tiposAusencia = [...SEED_TIPOS_AUSENCIA];
   if(!S.bloqueios) S.bloqueios = [];
   if(!S.auditoria) S.auditoria = [];
@@ -2155,6 +2158,7 @@ const MENU = [
     {id:'ausencias', label:'Faltas e ausências', icon:'○'},
     {id:'atestados', label:'Atestados', icon:'○'},
   ]},
+  {group:'Descritivo de Funções', items:[{id:'funcoes', label:'Atividades e backups', icon:'○', perm:'gestao'}]},
   {group:'Cargos e Salários', items:[
     {id:'cargos', label:'Cargos e Funções', icon:'○'},
     {id:'plano-salarial', label:'Plano de Cargos e Salários', icon:'○'},
@@ -2245,7 +2249,7 @@ function pageTitle(){
     'ferias-periodos':'Períodos aquisitivos','ferias-programacao':'Programação de férias',
     'ferias-conflitos':'Quem não pode sair de férias junto',
     'ferias-bloqueios':'Bloqueios de período','ausencias':'Faltas e ausências','atestados':'Atestados',
-    'cargos':'Cargos e Funções','plano-salarial':'Plano de Cargos e Salários','simulador':'Simulador de Folha e Cargos & Salários',
+    'funcoes':'Descritivo de Funções','cargos':'Cargos e Funções','plano-salarial':'Plano de Cargos e Salários','simulador':'Simulador de Folha e Cargos & Salários',
     'cenarios':'Cenários','comparador':'Comparador de cenários','projecoes':'Projeção para os próximos anos',
     'relatorio-mensal':'Relatório mensal','relatorio-colaborador':'Relatório por colaborador',
     'relatorio-setor':'Relatório por setor','relatorio-absenteismo':'Absenteísmo','relatorio-folha':'Folha e cargos fora da faixa','configuracoes':'Configurações',
@@ -4724,6 +4728,7 @@ function routeBody(){
     case 'ferias-bloqueios': return viewFeriasBloqueios();
     case 'ausencias': return viewAusencias();
     case 'atestados': return viewAtestados();
+    case 'funcoes': return viewFuncoes();
     case 'cargos': return viewCargos();
     case 'plano-salarial': return viewPlanoSalarial();
     case 'simulador': return viewSimulador();
@@ -4876,6 +4881,419 @@ function iniciarSincronizacaoTempoReal(){
       aplicar(nome, snap.data().itens||[]);
     }, (e)=>console.error('Sincronização ('+nome+') falhou', e));
   });
+}
+
+// ===================== DESCRITIVO DE FUNÇÕES (checklist de atividades, backups e cobertura de férias) =====================
+// Dados em S.atividades (lista própria, com mesclagem segura entre computadores, entra nos backups automáticos).
+// Cada atividade: {id, titulo, responsavelId, conhecimento, complexidade, obs, backups:[{id, nivel}], ok, transf:{feriasId:true}, criadoEm}
+// Campo novo no colaborador (opcional): funcaoExercida. Nada do que já existe é alterado.
+const FUNC_SEED = [{"f": "Assistente de Inovação e Tecnologia", "p": ["joao"], "t": ["Pesquisar e implementar soluções tecnológicas", "Negociar fornecedores e coordenar implantação de sistemas", "Desenvolver automações com IA para os processos de trabalho", "Capacitar a equipe no uso de tecnologias", "Levantar necessidades de hardware e propor compras", "Avaliar e recomendar compras de tecnologia", "Prestar suporte técnico de TI à equipe"]}, {"f": "Assistente de Processos", "p": ["nizoli"], "t": ["Propor e implementar melhorias nos fluxos de trabalho", "Adequar a rotina operacional a novas regras", "Coordenar demandas especiais e situações excepcionais", "Apoiar operações do cartório quando necessário", "Executar envios mensais obrigatórios (DOI, ITN, INCRA)", "Cobrir setores de Certidão, Impressão e Digitalização", "Ajustar e enviar indicadores do ONR", "Gerenciar e-mails do gestor/suporte e conferir backups/indicadores", "Intermediar fornecedores de TI (HelpTI, Cápsula, OcianBIT)"]}, {"f": "Assistente Financeiro", "p": ["beatriz_silva"], "t": ["Fechar caixa geral e conferir depósitos", "Lançar despesas e exportar receitas", "Imprimir livro de depósito antecipado", "Fazer fechamento financeiro mensal com extrato comentado", "Declarar produtividade e frequência no portal extrajudicial", "Pagar despesas e repassar verbas", "Controlar ponto e banco de horas", "Repassar valores ao IPESP e à SINOREG", "Digitalizar e arquivar comprovantes de pagamento", "Enviar balanço anual ao Juiz corregedor", "Gerenciar inclusão/exclusão em plano de saúde", "Formalizar contratações e demissões", "Cuidar das finanças pessoais do oficial", "Conduzir recrutamento e seleção", "Redigir e revisar descritivos de cargo", "Gerir escala de férias com as substitutas", "Esclarecer dúvidas de RH", "Avaliar e recomendar compras do cartório", "Manter atualizado o plano de cargos e salários", "Manter atualizado o organograma do cartório", "Organizar calendário anual de treinamentos", "Orientar avaliação do período de experiência", "Acompanhar prestadores de serviço", "Acompanhar manutenções do prédio", "Acompanhar o PGR (NR-1)", "Monitorar calendário do PCMSO", "Controlar entrega e reposição de EPIs", "Monitorar treinamentos obrigatórios de SST", "Aplicar pesquisa de clima organizacional", "Planejar ações de endomarketing", "Planejar e acompanhar eventos internos/externos"]}, {"f": "Auxiliar de Registro – Atendimento (Atendente Protocolo)", "p": ["flavia", "lara", "leticia", "aryane", "cristiane"], "t": ["Atender clientes na recepção", "Protocolar documentos (balcão e digital)", "Emitir certidões e informar andamento", "Treinar novos funcionários", "Controlar estoque anual", "Desligar equipamentos e máquinas após expediente", "Abertura e fechamento de caixa diário", "Manter organização do ambiente de atendimento", "Solicitar reposição de bobinas de cartão"]}, {"f": "Auxiliar de Registro – Digitalização", "p": ["beatriz_torres"], "t": ["Digitalizar ofícios, certidões, títulos e documentos", "Arquivar matrículas, plantas e microfilmes", "Responder protocolos eletrônicos após o registro", "Imprimir etiquetas para arquivos", "Fragmentar papéis"]}, {"f": "Escrevente – Certidão", "p": ["nayara"], "t": ["Emitir certidões e buscas de protocolos físicos e digitais (RI, TD, PJ)", "Atender usuários para esclarecimento de dúvidas", "Responder portal extrajudicial e malote digital"]}, {"f": "Escrevente – Notificação", "p": ["leonardo"], "t": ["Processar e-mails de prenotação/depósitos de notificação", "Atender clientes em reuniões para esclarecimento de dúvidas", "Conferir e registrar notificações prenotadas", "Realizar diligências de notificações extrajudiciais", "Executar serviços externos administrativos/bancários", "Abrir e fechar o cartório no expediente"]}, {"f": "Serviços Gerais", "p": ["luiza"], "t": ["Limpar as áreas do cartório", "Realizar serviços de copa", "Comprar produtos de limpeza/supermercado", "Executar serviços externos gerais", "Despachar encomendas no correio"]}, {"f": "Escrevente – Impressão", "p": ["agnys"], "t": ["Transmitir informações registrais à ONR (indicador real)", "Conferir e corrigir dados/indicadores", "Registrar e imprimir atos praticados", "Acompanhar indisponibilidades (4x ao dia)"]}, {"f": "Escrevente Intimação/PJ – Qualificação PJ, Intimações e Consolidações de AF", "p": ["vinicius"], "t": ["Protocolar e qualificar intimações de alienação fiduciária", "Orçar emolumentos e lançar extratos", "Elaborar notificações e emitir certidões de consolidação", "Qualificar documentos e atos constitutivos de PJ", "Cadastrar procurações e qualificar documentos digitais", "Atender usuários e treinar a equipe"]}, {"f": "Escrevente Retificação – Qualificação, Procedimentos Administrativos e RI", "p": ["ana_luiza_silva"], "t": ["Qualificar retificações, usucapião e adjudicação compulsória", "Elaborar notas de exigência fundamentadas", "Elaborar notificações, editais e certidões administrativas", "Calcular emolumentos e conferir pré-registro", "Treinar equipe sobre imóveis rurais/georreferenciamento", "Pesquisar jurisprudência para fundamentar qualificações", "Atender usuários agendados", "Enviar informações a portais eletrônicos (RIB, ARISP, SIGEF, ONR)"]}, {"f": "Escrevente – Qualificação RI", "p": ["ana_laura", "maria_eduarda", "felipe", "isabela", "giovana"], "t": ["Qualificar juridicamente títulos de RI", "Elaborar notas de exigência", "Cotar e lançar emolumentos", "Lançar extratos e pré-registros no sistema", "Cadastrar procurações de pessoa jurídica", "Manter arquivos e modelos atualizados", "Apoiar e treinar auxiliares/estagiários", "Propor melhorias nos fluxos de trabalho", "Enviar comunicado de aptidão de registro", "Lançar os atos do protocolo"]}, {"f": "Escrevente – Qualificação RI/TD/PJ", "p": ["juliana", "gabriela", "helen"], "t": ["Qualificar títulos de RI/TD/PJ", "Conferir e finalizar notas de exigência (RI/RTDPJ)", "Mentorar escreventes juniores e auxiliares", "Atualizar arquivos modelo (RI/RTDPJ)", "Cotar e lançar emolumentos (RI/RTDPJ)", "Prestar atendimento técnico especializado", "Propor melhorias nos fluxos (RI/RTDPJ)", "Enviar comunicado de aptidão de registro", "Lançar os atos do protocolo"]}, {"f": "Substituto – §4º da Lei 8.935/94", "p": ["nayana"], "t": ["Qualificar títulos de alta complexidade", "Qualificar empreendimentos imobiliários (loteamentos, condomínios, incorporações)", "Elaborar e revisar notas de exigência complexas", "Atuar como referência técnica da equipe", "Substituir o Oficial e o Substituto §5º", "Gerenciar e-mails e atender por WhatsApp", "Propor melhorias e avaliar novas tecnologias (IA)", "Distribuição de títulos entre os escreventes"]}, {"f": "Substituto – §5º da Lei 8.935/94", "p": ["viviane"], "t": ["Coordenar e supervisionar a equipe", "Conduzir reuniões e treinamentos", "Revisar planilhas, materiais e FAQ de qualificação", "Apoiar o Oficial em decisões estratégicas", "Esclarecer dúvidas técnicas de colaboradores e clientes", "Gerenciar e-mails e atender por WhatsApp", "Propor melhorias de eficiência operacional", "Mapear e documentar processos (fluxogramas)", "Acompanhar processos e propor correções", "Atender demandas emergenciais de departamentos", "Monitorar provimentos e ITNs", "Mapear impactos operacionais de novas normas", "Encaminhar demandas especiais de colaboradores", "Monitorar indicadores operacionais da equipe", "Atualizar políticas internas", "Distribuição de títulos entre os escreventes"]}];
+const FUNC_MATCH = {
+  joao:n=>n.startsWith('joao vitor'), nizoli:n=>n.includes('nizoli'),
+  beatriz_silva:n=>n.startsWith('beatriz')&&n.endsWith('silva'), beatriz_torres:n=>n.startsWith('beatriz')&&n.includes('torres'),
+  flavia:n=>n.startsWith('flavia'), lara:n=>n.startsWith('lara '), leticia:n=>n.startsWith('leticia'), aryane:n=>n.startsWith('aryane'),
+  cristiane:n=>n.startsWith('cristiane'), nayara:n=>n.startsWith('nayara'), nayana:n=>n.startsWith('nayana'), leonardo:n=>n.startsWith('leonardo'),
+  luiza:n=>n.startsWith('luiza'), agnys:n=>n.startsWith('agnys'), vinicius:n=>n.startsWith('vinicius'),
+  ana_luiza_silva:n=>n.startsWith('ana luiza')&&n.endsWith('silva')&&!n.includes('nizoli'),
+  ana_laura:n=>n.startsWith('ana laura'), maria_eduarda:n=>n.startsWith('maria eduarda'), felipe:n=>n.startsWith('felipe'),
+  isabela:n=>n.startsWith('isabela'), giovana:n=>n.startsWith('giovana'), juliana:n=>n.startsWith('juliana'),
+  gabriela:n=>n.startsWith('gabriela'), helen:n=>n.startsWith('helen'), viviane:n=>n.startsWith('viviane')
+};
+const FUNC_CONHEC = ['Básico','Intermediário','Avançado'];
+const FUNC_COMPL = ['Baixa','Média','Alta'];
+const FUNC_REL = [
+  ['desc','1. Descritivo de atividades por colaborador'],
+  ['setor','2. Descritivo de atividades por setor'],
+  ['resp','3. Relação de responsáveis e backups'],
+  ['semb','4. Atividades sem backup definido'],
+  ['comp','5. Comparativo de funções entre colaboradores'],
+  ['sal','6. Cargos e salários']
+];
+let FUNC = {tab:'inicio', colab:null, busca:'', setor:'', rel:'desc', relColab:'', cmpFuncao:'', feriasId:''};
+
+const fNorm = s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim();
+const fIso = d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function fAtivos(){ return S.colaboradores.filter(c=>c.status==='Ativo').slice().sort((a,b)=>a.nome.localeCompare(b.nome)); }
+function fColab(id){ return S.colaboradores.find(c=>c.id===id); }
+function fCargo(c){ const cg = cargoPorClasse(S, c.cargoClasse); return c.cargoTexto || (cg&&cg.nome) || c.cargo || '—'; }
+function fFuncao(c){ return c.funcaoExercida || fCargo(c); }
+function fNomeCurto(c){
+  if(!c) return '—';
+  const p = c.nome.split(' '); const dup = fAtivos().filter(x=>x.id!==c.id && x.nome.split(' ')[0]===p[0]).length>0;
+  return dup ? p[0]+' '+p[1] : p[0];
+}
+function fAtvDe(colabId){ return (S.atividades||[]).filter(a=>a.responsavelId===colabId); }
+function fUltSalario(c){ const h=(c.historicoSalarial||[]).map(x=>x.data).filter(Boolean).sort(); return h.length? h[h.length-1] : null; }
+function fAuditar(c, texto){ logAudit('edicao','funcoes','Descritivo de '+(c?c.nome:'—')+': '+texto); }
+
+// ---- ausências / férias (para a cobertura) ----
+function fPeriodoFerias(f){ const i=parseD(f.dataSaida); if(!i) return null; return {ini:f.dataSaida, fim:fIso(addDays(i,Math.max(1,Number(f.diasGozados)||1)-1))}; }
+function fSobrepoe(a1,a2,b1,b2){ return a1<=b2 && b1<=a2; }
+function fAusenteNoPeriodo(colabId, ini, fim, ignorarFeriasId){
+  for(const f of S.ferias){
+    if(f.colaboradorId!==colabId || f.status==='Cancelada' || f.id===ignorarFeriasId) continue;
+    const p=fPeriodoFerias(f); if(p && fSobrepoe(p.ini,p.fim,ini,fim)) return 'férias';
+  }
+  for(const a of S.ausencias){
+    if(a.colaboradorId!==colabId || !a.dataInicio) continue;
+    if(fSobrepoe(a.dataInicio, a.dataFim||a.dataInicio, ini, fim)) return 'ausência';
+  }
+  return null;
+}
+function fFeriasParaCobertura(){
+  const hoje = todayISO();
+  return S.ferias.filter(f=>{
+    if(!['Programada','Em gozo'].includes(f.status)) return false;
+    const c=fColab(f.colaboradorId); if(!c || c.status!=='Ativo') return false;
+    const p=fPeriodoFerias(f); return p && p.fim>=hoje;
+  }).sort((a,b)=>(a.dataSaida||'').localeCompare(b.dataSaida||''));
+}
+// situação de cada atividade durante um período de férias
+function fSituacaoAtividade(a, ini, fim, feriasId){
+  const bs = (a.backups||[]).map(b=>{
+    const c=fColab(b.id); const aus = fAusenteNoPeriodo(b.id, ini, fim, feriasId);
+    return {c, nivel:b.nivel, aus};
+  }).filter(b=>b.c);
+  const util = bs.filter(b=>!b.aus && b.nivel==='Apto');
+  let st = 'ok';
+  if(!bs.length) st='sem-backup'; else if(!util.length) st = bs.some(b=>!b.aus)? 'treino' : 'ausente';
+  return {bs, st};
+}
+function fPendencias(f){
+  const p=fPeriodoFerias(f); const atvs=fAtvDe(f.colaboradorId);
+  let n=0; atvs.forEach(a=>{ if(fSituacaoAtividade(a,p.ini,p.fim,f.id).st!=='ok') n++; });
+  return {total:atvs.length, pend:n};
+}
+
+// ---- persistência ----
+function fSalvar(){ persist(true); }
+function fId(){ return 'at'+Date.now()+Math.random().toString(36).slice(2,6); }
+
+// ---- importação inicial a partir do descritivo enviado ----
+function fPendentesImportacao(){
+  const ativos=fAtivos(); let falta=0;
+  FUNC_SEED.forEach(g=>g.p.forEach(k=>{
+    const c=ativos.find(x=>FUNC_MATCH[k](fNorm(x.nome))); if(!c) return;
+    g.t.forEach((_,i)=>{ if(!(S.atividades||[]).some(a=>a.id==='fs-'+k+'-'+(FUNC_SEED.indexOf(g))+'-'+i)) falta++; });
+  }));
+  return falta;
+}
+function fImportarInicial(){
+  const ativos=fAtivos(); let novas=0, nao=[];
+  if(!S.atividades) S.atividades=[];
+  FUNC_SEED.forEach((g,gi)=>g.p.forEach(k=>{
+    const c=ativos.find(x=>FUNC_MATCH[k](fNorm(x.nome)));
+    if(!c){ nao.push(k); return; }
+    if(!c.funcaoExercida) c.funcaoExercida=g.f;
+    g.t.forEach((t,i)=>{
+      const id='fs-'+k+'-'+gi+'-'+i;
+      if(S.atividades.some(a=>a.id===id)) return;
+      S.atividades.push({id, titulo:t, responsavelId:c.id, conhecimento:'', complexidade:'', obs:'', backups:[], ok:false, transf:{}, criadoEm:new Date().toISOString()});
+      novas++;
+    });
+  }));
+  logAudit('importacao','funcoes','Importou o descritivo inicial de funções: '+novas+' atividade(s).');
+  fSalvar(); renderContentOnly();
+  toast(novas? novas+' atividade(s) importada(s).' : 'Nada novo para importar.', novas?'success':'info');
+  if(nao.length) toast('Não encontrei no cadastro: '+nao.join(', '), 'warning');
+}
+
+// ---- tela principal ----
+function viewFuncoes(){
+  if(!isGestao()) return `<div class="empty-state">Acesso restrito à gestão.</div>`;
+  if(!S.atividades) S.atividades=[];
+  if(FUNC.colab && fColab(FUNC.colab)) return viewFuncoesFicha(FUNC.colab);
+  const tabs=[['inicio','Início'],['setor','Por setor'],['cobertura','Plano de cobertura de férias'],['comparativo','Comparativo'],['relatorios','Relatórios']];
+  const corpo = FUNC.tab==='setor'? funcSetor() : FUNC.tab==='cobertura'? funcCobertura() : FUNC.tab==='comparativo'? funcComparativo() : FUNC.tab==='relatorios'? funcRelatorios() : funcInicio();
+  return `
+  <div class="section-head"><div><h2>Descritivo de Funções</h2><div class="section-desc">Manual operacional do cartório: o que cada pessoa faz, quem a substitui e como cobrir férias e ausências</div></div></div>
+  <div class="tabs">${tabs.map(([id,l])=>`<div class="tab ${FUNC.tab===id?'active':''}" onclick="FUNC.tab='${id}';renderContentOnly()">${l}</div>`).join('')}</div>
+  ${corpo}`;
+}
+
+function funcInicio(){
+  const ativos=fAtivos();
+  const comDesc = ativos.filter(c=>fAtvDe(c.id).length>0).length;
+  const funcoes = new Set(ativos.map(c=>fFuncao(c)).filter(x=>x!=='—')).size;
+  const semBackup = S.atividades.filter(a=>{ const r=fColab(a.responsavelId); return r && r.status==='Ativo' && !(a.backups||[]).length; }).length;
+  const ferias = fFeriasParaCobertura();
+  const precisam = new Set(ferias.filter(f=>fAtvDe(f.colaboradorId).length>0).map(f=>f.colaboradorId)).size;
+  let lista = ativos;
+  if(FUNC.busca) lista = lista.filter(c=>fNorm(c.nome).includes(fNorm(FUNC.busca)));
+  if(FUNC.setor) lista = lista.filter(c=>c.setorPrincipal===FUNC.setor);
+  const pend = fPendentesImportacao();
+  return `
+  ${pend? `<div class="card card-pad" style="margin-bottom:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;"><div><b>Descritivo inicial pronto para importar</b><div class="small muted">${pend} atividade(s) da lista enviada ainda não estão no sistema. Responsável já vem preenchido; backup, grau de conhecimento e complexidade ficam em branco para a gestão definir.</div></div><button class="btn btn-primary" onclick="fImportarInicial()">Importar descritivo</button></div>`:''}
+  <div class="grid grid-4" style="margin-bottom:16px;">
+    <div class="stat-card card"><div class="label">Colaboradores cadastrados</div><div class="value">${comDesc}<span style="font-size:15px;font-weight:500;color:var(--ink-40);"> / ${ativos.length}</span></div><div class="sub">com descritivo / ativos</div></div>
+    <div class="stat-card card"><div class="label">Cargos e funções</div><div class="value">${funcoes}</div><div class="sub">funções distintas</div></div>
+    <div class="stat-card card clickable ${precisam?'accent-danger':''}" onclick="FUNC.tab='cobertura';renderContentOnly()"><div class="label">Férias com cobertura a definir</div><div class="value">${precisam}</div><div class="sub">colaboradores com férias programadas</div></div>
+    <div class="stat-card card"><div class="label">Atividades sem backup</div><div class="value">${semBackup}</div><div class="sub">de ${S.atividades.length} atividades</div></div>
+  </div>
+  <div class="filters-bar">
+    <div class="field"><label>Busca</label><input value="${esc(FUNC.busca)}" placeholder="Nome" oninput="FUNC.busca=this.value;renderContentOnly()"></div>
+    <div class="field"><label>Setor</label><select onchange="FUNC.setor=this.value;renderContentOnly()"><option value="">Todos</option>${S.setores.map(s=>`<option value="${s.id}" ${FUNC.setor===s.id?'selected':''}>${esc(s.nome)}</option>`).join('')}</select></div>
+    <div style="margin-left:auto;align-self:flex-end;"><button class="btn btn-sm" onclick="abrirDuplicarDescritivo()">Duplicar descritivo</button></div>
+  </div>
+  <div class="card"><div class="table-wrap"><table>
+    <thead><tr><th>Colaborador</th><th>Cargo / função</th><th>Setor</th><th>Atividades</th><th>Sem backup</th><th></th></tr></thead>
+    <tbody>${lista.map(c=>{ const a=fAtvDe(c.id); const sb=a.filter(x=>!(x.backups||[]).length).length;
+      return `<tr style="cursor:pointer;" onclick="FUNC.colab='${c.id}';renderContentOnly()"><td class="name-cell">${esc(c.nome)}</td><td class="small">${esc(fFuncao(c))}</td><td class="small">${esc(setorNome(c.setorPrincipal))}</td><td>${a.length}</td><td>${a.length? (sb? selo(sb,'warning') : selo('0','success')) : '—'}</td><td><button class="btn btn-sm" onclick="event.stopPropagation();FUNC.colab='${c.id}';renderContentOnly()">Responsabilidades</button></td></tr>`; }).join('') || `<tr><td colspan="6" class="muted">Nenhum colaborador encontrado.</td></tr>`}</tbody>
+  </table></div></div>`;
+}
+
+// ---- ficha do colaborador ----
+function viewFuncoesFicha(id){
+  const c=fColab(id); const atvs=fAtvDe(id);
+  const feitas=atvs.filter(a=>a.ok).length;
+  const ultSal=fUltSalario(c);
+  const compl={Alta:0,'Média':0,Baixa:0}; atvs.forEach(a=>{ if(compl[a.complexidade]!==undefined) compl[a.complexidade]++; });
+  const sou = (S.atividades||[]).filter(a=>a.responsavelId!==id && (a.backups||[]).some(b=>b.id===id));
+  const hist = (S.auditoria||[]).filter(a=>a.entidade==='funcoes' && (a.descricao||'').startsWith('Descritivo de '+c.nome+':')).slice(0,15);
+  const hs = (c.historicoSalarial||[]).slice().sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  return `
+  <div class="section-head"><div><h2>${esc(c.nome)}</h2><div class="section-desc">${esc(fFuncao(c))} · ${esc(setorNome(c.setorPrincipal))}</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-sm" onclick="FUNC.colab=null;renderContentOnly()">← Voltar</button>
+      <button class="btn btn-sm" onclick="abrirDuplicarDescritivo('${id}')">Duplicar de outro</button>
+      <button class="btn btn-sm" onclick="exportarRelatorioFunc('desc','xlsx','${id}')">Excel</button>
+      <button class="btn btn-sm" onclick="exportarRelatorioFunc('desc','pdf','${id}')">PDF</button>
+      <button class="btn btn-primary btn-sm" onclick="abrirFormAtividade(null,'${id}')">+ Nova atividade</button>
+    </div></div>
+  <div class="card card-pad" style="margin-bottom:16px;"><div class="grid grid-3" style="gap:12px 24px;">
+    <div><div class="small muted">Nome completo</div><div>${esc(c.nome)}</div></div>
+    <div><div class="small muted">Setor</div><div>${esc(setorNome(c.setorPrincipal))}</div></div>
+    <div><div class="small muted">Cargo registrado</div><div>${esc(fCargo(c))}</div></div>
+    <div><div class="small muted">Função efetivamente exercida</div><input value="${esc(c.funcaoExercida||'')}" placeholder="${esc(fCargo(c))}" onchange="salvarFuncaoExercida('${id}',this.value)" style="width:100%;"></div>
+    <div><div class="small muted">Data de admissão</div><div>${c.admissao? fmtD(parseD(c.admissao)) : '—'}</div></div>
+    <div><div class="small muted">Salário atual</div><div>${fmtMoeda(c.salarioAtual)} <span class="small muted">· atualizado em ${ultSal? fmtD(parseD(ultSal)) : '—'}</span></div></div>
+  </div><div class="small muted" style="margin-top:10px;">Complexidade das atividades: ${compl.Alta} alta · ${compl['Média']} média · ${compl.Baixa} baixa · ${atvs.length-compl.Alta-compl['Média']-compl.Baixa} sem classificação</div></div>
+  <div class="card card-pad" style="margin-bottom:16px;">
+    <div class="section-head"><h3 style="font-size:15px;">Atividades e responsabilidades <span class="muted small">· ${feitas} de ${atvs.length} marcadas</span></h3>
+      ${feitas? `<button class="btn btn-sm" onclick="desmarcarAtividades('${id}')">Desmarcar todas</button>`:''}</div>
+    ${atvs.length? atvs.map(a=>`
+      <div style="display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);">
+        <input type="checkbox" ${a.ok?'checked':''} onchange="marcarAtividade('${a.id}',this.checked)" style="width:auto;flex:none;margin:4px 0 0;">
+        <div style="flex:1;min-width:0;">
+          <div style="${a.ok?'text-decoration:line-through;color:var(--ink-40);':''}font-weight:500;">${esc(a.titulo)}</div>
+          <div class="small" style="margin-top:3px;">${a.conhecimento? selo('Conhecimento: '+a.conhecimento,'info'):selo('Conhecimento a definir','neutral')} ${a.complexidade? selo('Complexidade: '+a.complexidade, a.complexidade==='Alta'?'danger':a.complexidade==='Média'?'warning':'success'):''}</div>
+          <div class="small" style="margin-top:4px;">Backup: ${(a.backups||[]).length? a.backups.map(b=>esc(fNomeCurto(fColab(b.id)))+(b.nivel==='Apto'?'':' <span class="muted">(em treinamento)</span>')).join(', ') : '<span style="color:var(--danger);">sem backup definido</span>'}</div>
+          ${a.obs? `<div class="small muted" style="margin-top:3px;white-space:pre-wrap;">${esc(a.obs)}</div>`:''}
+        </div>
+        <div style="display:flex;gap:6px;flex-shrink:0;"><button class="btn btn-sm" onclick="abrirFormAtividade('${a.id}')">Editar</button><button class="btn btn-sm" onclick="abrirTransferirAtividade('${a.id}')">Transferir</button><button class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="excluirAtividade('${a.id}')">Excluir</button></div>
+      </div>`).join('') : `<div class="muted small" style="padding:10px 0;">Nenhuma atividade cadastrada. Use "+ Nova atividade" ou "Duplicar de outro".</div>`}
+  </div>
+  ${sou.length? `<div class="card card-pad" style="margin-bottom:16px;"><h3 style="font-size:15px;margin-bottom:8px;">Também é backup de</h3>${sou.map(a=>`<div class="small" style="padding:3px 0;">• ${esc(a.titulo)} <span class="muted">— ${esc(fNomeCurto(fColab(a.responsavelId)))}${(a.backups.find(b=>b.id===id)||{}).nivel==='Apto'?'':' (em treinamento)'}</span></div>`).join('')}</div>`:''}
+  <div class="grid grid-2">
+    <div class="card card-pad"><h3 style="font-size:15px;margin-bottom:8px;">Histórico salarial</h3>
+      ${hs.length? `<div class="table-wrap"><table><thead><tr><th>Data</th><th>Cargo</th><th>De</th><th>Para</th></tr></thead><tbody>${hs.map(h=>`<tr><td>${h.data? fmtD(parseD(h.data)):'—'}</td><td class="small">${esc(h.cargoNovo||'—')}</td><td class="small">${fmtMoeda(h.salarioAnterior)}</td><td class="small">${fmtMoeda(h.salarioNovo)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted small">Sem alterações registradas.</div>'}</div>
+    <div class="card card-pad"><h3 style="font-size:15px;margin-bottom:8px;">Histórico de alterações do descritivo</h3>
+      ${hist.length? hist.map(h=>`<div class="small" style="padding:4px 0;border-top:1px solid var(--line);"><span class="muted">${new Date(h.data).toLocaleString('pt-BR')} · ${esc(h.usuario)}</span><br>${esc(h.descricao.slice(('Descritivo de '+c.nome+': ').length))}</div>`).join('') : '<div class="muted small">Nenhuma alteração registrada ainda.</div>'}</div>
+  </div>`;
+}
+
+function salvarFuncaoExercida(id, v){
+  const c=fColab(id); if(!c) return; v=(v||'').trim();
+  if((c.funcaoExercida||'')===v) return;
+  c.funcaoExercida=v; fAuditar(c,'função exercida alterada para "'+(v||'—')+'".'); fSalvar(); renderContentOnly();
+}
+function marcarAtividade(id, ok){ const a=S.atividades.find(x=>x.id===id); if(!a) return; a.ok=!!ok; fSalvar(); renderContentOnly(); }
+function desmarcarAtividades(colabId){ fAtvDe(colabId).forEach(a=>{ a.ok=false; }); fSalvar(); renderContentOnly(); }
+
+// ---- formulário de atividade ----
+function abrirFormAtividade(id, colabIdNovo){
+  const a = id? S.atividades.find(x=>x.id===id) : null;
+  const respId = a? a.responsavelId : colabIdNovo;
+  const ativos = fAtivos();
+  const bk = {}; (a?a.backups:[]).forEach(b=>{ bk[b.id]=b.nivel; });
+  const body = `
+  <div class="field"><label>Nome da atividade *</label><input id="fa-titulo" value="${esc(a?a.titulo:'')}"></div>
+  <div class="field-row">
+    <div class="field"><label>Grau de conhecimento necessário</label><select id="fa-conh"><option value="">A definir</option>${FUNC_CONHEC.map(x=>`<option ${a&&a.conhecimento===x?'selected':''}>${x}</option>`).join('')}</select></div>
+    <div class="field"><label>Complexidade</label><select id="fa-compl"><option value="">A definir</option>${FUNC_COMPL.map(x=>`<option ${a&&a.complexidade===x?'selected':''}>${x}</option>`).join('')}</select></div>
+  </div>
+  <div class="field"><label>Responsável</label><select id="fa-resp" onchange="fAtualizaBackupsForm()">${ativos.map(c=>`<option value="${c.id}" ${c.id===respId?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></div>
+  <div class="field"><label>Backup (quem pode substituir)</label>
+    <div id="fa-backups" style="max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:4px;padding:6px 10px;">
+      ${ativos.map(c=>`<div class="fa-bk" data-id="${c.id}" style="display:${c.id===respId?'none':'flex'};gap:8px;align-items:center;padding:3px 0;">
+        <input type="checkbox" style="width:auto;flex:none;" ${bk[c.id]?'checked':''}><span style="flex:1;font-size:13px;">${esc(c.nome)}</span>
+        <select style="font-size:12px;width:auto;flex:none;"><option value="Apto" ${bk[c.id]!=='Em treinamento'?'selected':''}>Apto</option><option value="Em treinamento" ${bk[c.id]==='Em treinamento'?'selected':''}>Em treinamento</option></select></div>`).join('')}
+    </div></div>
+  <div class="field"><label>Observações e orientações importantes</label><textarea id="fa-obs" rows="3">${esc(a?a.obs:'')}</textarea></div>`;
+  openModal(a?'Editar atividade':'Nova atividade', body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="salvarAtividade('${id||''}')">Salvar</button>`, true);
+}
+function fAtualizaBackupsForm(){
+  const r=q('#fa-resp').value;
+  qa('.fa-bk').forEach(d=>{ d.style.display = d.dataset.id===r? 'none':'flex'; if(d.dataset.id===r) q('input',d).checked=false; });
+}
+function salvarAtividade(id){
+  const titulo=q('#fa-titulo').value.trim(); if(!titulo){ toast('Informe o nome da atividade.','danger'); return; }
+  const resp=q('#fa-resp').value;
+  const backups=qa('.fa-bk').filter(d=>d.dataset.id!==resp && q('input',d).checked).map(d=>({id:d.dataset.id, nivel:q('select',d).value}));
+  const dados={titulo, responsavelId:resp, conhecimento:q('#fa-conh').value, complexidade:q('#fa-compl').value, obs:q('#fa-obs').value.trim(), backups};
+  const r=fColab(resp);
+  if(id){
+    const a=S.atividades.find(x=>x.id===id);
+    const antes=fColab(a.responsavelId);
+    Object.assign(a, dados);
+    fAuditar(antes, 'atividade "'+titulo+'" editada'+(a.responsavelId!==antes.id?'':'')+'.');
+  } else {
+    S.atividades.push({id:fId(), ...dados, ok:false, transf:{}, criadoEm:new Date().toISOString()});
+    fAuditar(r, 'atividade "'+titulo+'" adicionada.');
+  }
+  fSalvar(); closeModal(); renderContentOnly(); toast('Atividade salva.');
+}
+function excluirAtividade(id){
+  const a=S.atividades.find(x=>x.id===id); if(!a) return;
+  confirmAction('Excluir a atividade "'+a.titulo+'"?', ()=>{
+    S.atividades=S.atividades.filter(x=>x.id!==id);
+    fAuditar(fColab(a.responsavelId),'atividade "'+a.titulo+'" excluída.'); fSalvar(); renderContentOnly();
+  }, {title:'Excluir atividade', confirmLabel:'Excluir'});
+}
+function abrirTransferirAtividade(id){
+  const a=S.atividades.find(x=>x.id===id); if(!a) return;
+  const body=`<p><b>${esc(a.titulo)}</b></p>
+  <div class="field"><label>Novo responsável</label><select id="ft-novo">${fAtivos().filter(c=>c.id!==a.responsavelId).map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></div>
+  <label style="display:flex;gap:8px;align-items:center;font-size:13px;"><input type="checkbox" id="ft-backup" checked style="width:auto;flex:none;"> Manter ${esc(fNomeCurto(fColab(a.responsavelId)))} como backup</label>`;
+  openModal('Transferir atividade', body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="transferirAtividade('${id}')">Transferir</button>`);
+}
+function transferirAtividade(id){
+  const a=S.atividades.find(x=>x.id===id); const novo=q('#ft-novo').value; const manter=q('#ft-backup').checked;
+  const antigo=fColab(a.responsavelId), n=fColab(novo);
+  a.backups=(a.backups||[]).filter(b=>b.id!==novo);
+  if(manter && !a.backups.some(b=>b.id===antigo.id)) a.backups.push({id:antigo.id, nivel:'Apto'});
+  a.responsavelId=novo; a.ok=false;
+  fAuditar(antigo,'atividade "'+a.titulo+'" transferida para '+n.nome+'.');
+  fAuditar(n,'recebeu a atividade "'+a.titulo+'" de '+antigo.nome+'.');
+  fSalvar(); closeModal(); renderContentOnly(); toast('Atividade transferida.');
+}
+function abrirDuplicarDescritivo(destinoId){
+  const ativos=fAtivos();
+  const body=`<p class="small muted">Copia as atividades de um colaborador para outro (sem backups e sem marcações), para depois ajustar. Atividades que o destino já tem não são repetidas.</p>
+  <div class="field"><label>Copiar de</label><select id="fd-orig">${ativos.filter(c=>fAtvDe(c.id).length).map(c=>`<option value="${c.id}">${esc(c.nome)} (${fAtvDe(c.id).length})</option>`).join('')}</select></div>
+  <div class="field"><label>Para</label><select id="fd-dest">${ativos.map(c=>`<option value="${c.id}" ${c.id===destinoId?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></div>`;
+  openModal('Duplicar descritivo', body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="duplicarDescritivo()">Duplicar</button>`);
+}
+function duplicarDescritivo(){
+  const o=q('#fd-orig').value, d=q('#fd-dest').value; if(!o||!d||o===d){ toast('Escolha colaboradores diferentes.','danger'); return; }
+  const tem=new Set(fAtvDe(d).map(a=>fNorm(a.titulo))); let n=0;
+  fAtvDe(o).forEach(a=>{ if(tem.has(fNorm(a.titulo))) return;
+    S.atividades.push({id:fId(), titulo:a.titulo, responsavelId:d, conhecimento:a.conhecimento, complexidade:a.complexidade, obs:a.obs, backups:[], ok:false, transf:{}, criadoEm:new Date().toISOString()}); n++; });
+  const cd=fColab(d); if(!cd.funcaoExercida && fColab(o).funcaoExercida) cd.funcaoExercida=fColab(o).funcaoExercida;
+  fAuditar(cd,'duplicou '+n+' atividade(s) do descritivo de '+fColab(o).nome+'.');
+  fSalvar(); closeModal(); FUNC.colab=d; renderContentOnly(); toast(n+' atividade(s) copiada(s).');
+}
+
+// ---- por setor ----
+function funcSetor(){
+  const ativos=fAtivos();
+  const setores=S.setores.filter(s=>(!FUNC.setor||s.id===FUNC.setor) && ativos.some(c=>c.setorPrincipal===s.id));
+  return `<div class="filters-bar"><div class="field"><label>Setor</label><select onchange="FUNC.setor=this.value;renderContentOnly()"><option value="">Todos</option>${S.setores.filter(s=>ativos.some(c=>c.setorPrincipal===s.id)).map(s=>`<option value="${s.id}" ${FUNC.setor===s.id?'selected':''}>${esc(s.nome)}</option>`).join('')}</select></div></div>`
+  + (setores.map(s=>`<div class="card card-pad" style="margin-bottom:14px;"><h3 style="font-size:15px;margin-bottom:8px;">${esc(s.nome)}</h3>
+    ${ativos.filter(c=>c.setorPrincipal===s.id).map(c=>{ const a=fAtvDe(c.id);
+      return `<div style="padding:8px 0;border-top:1px solid var(--line);"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><div><b>${esc(c.nome)}</b> <span class="small muted">· ${esc(fFuncao(c))}</span></div><button class="btn btn-sm" onclick="FUNC.colab='${c.id}';renderContentOnly()">Abrir ficha</button></div>
+      ${a.length? `<ul class="small" style="margin:6px 0 0 18px;">${a.map(x=>`<li>${esc(x.titulo)}</li>`).join('')}</ul>` : `<div class="small muted">Sem atividades cadastradas.</div>`}</div>`; }).join('')}</div>`).join('') || `<div class="empty-state">Nenhum setor com colaboradores.</div>`);
+}
+
+// ---- plano de cobertura de férias ----
+function funcCobertura(){
+  const lista=fFeriasParaCobertura();
+  if(!lista.length) return `<div class="empty-state">Nenhuma férias programada ou em gozo que precise de cobertura.</div>`;
+  if(!lista.some(f=>f.id===FUNC.feriasId)) FUNC.feriasId=lista[0].id;
+  const f=lista.find(x=>x.id===FUNC.feriasId); const c=fColab(f.colaboradorId); const p=fPeriodoFerias(f);
+  const atvs=fAtvDe(c.id); const linhas=atvs.map(a=>({a, s:fSituacaoAtividade(a,p.ini,p.fim,f.id)}));
+  const pend=linhas.filter(l=>l.s.st!=='ok').length;
+  const feitas=linhas.filter(l=>(l.a.transf||{})[f.id]).length;
+  return `
+  <div class="card" style="margin-bottom:16px;"><div class="table-wrap"><table>
+    <thead><tr><th>Colaborador</th><th>Período das férias</th><th>Atividades</th><th>Pendências de cobertura</th><th></th></tr></thead>
+    <tbody>${lista.map(x=>{ const pp=fPeriodoFerias(x), n=fPendencias(x); return `<tr style="cursor:pointer;${x.id===f.id?'background:var(--brass-light);':''}" onclick="FUNC.feriasId='${x.id}';renderContentOnly()"><td class="name-cell">${esc(fColab(x.colaboradorId).nome)}</td><td>${fmtD(parseD(pp.ini))} a ${fmtD(parseD(pp.fim))}</td><td>${n.total||'<span class="muted">sem descritivo</span>'}</td><td>${n.total? (n.pend? selo(n.pend+' a resolver','warning') : selo('Coberto','success')) : '—'}</td><td><button class="btn btn-sm">Abrir plano</button></td></tr>`; }).join('')}</tbody>
+  </table></div></div>
+  <div class="card card-pad">
+    <div class="section-head"><div><h3 style="font-size:16px;">Plano de cobertura — ${esc(c.nome)}</h3><div class="section-desc">Férias de ${fmtD(parseD(p.ini))} a ${fmtD(parseD(p.fim))} · ${atvs.length} atividade(s) · ${pend} com pendência · ${feitas} repassada(s)</div></div>
+      <div style="display:flex;gap:8px;"><button class="btn btn-sm" onclick="exportarCoberturaFunc('xlsx')">Excel</button><button class="btn btn-sm" onclick="exportarCoberturaFunc('pdf')">PDF</button></div></div>
+    ${atvs.length? `<div class="table-wrap"><table>
+      <thead><tr><th>Repassada</th><th>Atividade a transferir</th><th>Conhecimento</th><th>Backup e situação no período</th></tr></thead>
+      <tbody>${linhas.map(({a,s})=>`<tr>
+        <td><input type="checkbox" style="width:auto;" ${(a.transf||{})[f.id]?'checked':''} onchange="marcarTransferida('${a.id}','${f.id}',this.checked)"></td>
+        <td>${esc(a.titulo)}</td><td class="small">${esc(a.conhecimento||'a definir')}</td>
+        <td class="small">${s.bs.length? s.bs.map(b=>{ const t=esc(fNomeCurto(b.c)); return b.aus? `<span style="color:var(--danger);">${t} — ausente (${b.aus})</span>` : b.nivel==='Apto'? `<span style="color:var(--success);">${t} — apto</span>` : `<span style="color:var(--warning);">${t} — em treinamento</span>`; }).join('<br>') : '<span style="color:var(--danger);">SEM BACKUP — definir quem assume</span>'}</td></tr>`).join('')}</tbody>
+    </table></div>` : `<div class="muted small">Este colaborador não tem atividades no descritivo.</div>`}
+  </div>`;
+}
+function marcarTransferida(atvId, feriasId, ok){ const a=S.atividades.find(x=>x.id===atvId); if(!a) return; if(!a.transf) a.transf={}; if(ok) a.transf[feriasId]=true; else delete a.transf[feriasId]; fSalvar(); renderContentOnly(); }
+
+// ---- comparativo ----
+function funcComparativo(){
+  const ativos=fAtivos();
+  const funcoes=[...new Set(ativos.map(fFuncao))].sort();
+  let lista=ativos.filter(c=>!FUNC.cmpFuncao || fFuncao(c)===FUNC.cmpFuncao).sort((a,b)=>fFuncao(a).localeCompare(fFuncao(b))||a.nome.localeCompare(b.nome));
+  const sal=lista.map(c=>c.salarioAtual).filter(v=>typeof v==='number');
+  let matriz='';
+  if(FUNC.cmpFuncao && lista.length>1){
+    const titulos=[...new Set(lista.flatMap(c=>fAtvDe(c.id).map(a=>a.titulo)))];
+    matriz=`<div class="card card-pad" style="margin-top:16px;"><h3 style="font-size:15px;margin-bottom:8px;">Diferenças de responsabilidades</h3><div class="table-wrap"><table><thead><tr><th>Atividade</th>${lista.map(c=>`<th style="text-align:center;">${esc(fNomeCurto(c))}</th>`).join('')}</tr></thead><tbody>${titulos.map(t=>`<tr><td class="small">${esc(t)}</td>${lista.map(c=>`<td style="text-align:center;">${fAtvDe(c.id).some(a=>a.titulo===t)?'✓':'<span class="muted">—</span>'}</td>`).join('')}</tr>`).join('')||`<tr><td class="muted">Sem atividades cadastradas.</td></tr>`}</tbody></table></div></div>`;
+  }
+  return `<div class="filters-bar"><div class="field"><label>Função</label><select onchange="FUNC.cmpFuncao=this.value;renderContentOnly()"><option value="">Todas (agrupadas por função)</option>${funcoes.map(f=>`<option ${FUNC.cmpFuncao===f?'selected':''}>${esc(f)}</option>`).join('')}</select></div></div>
+  ${sal.length>1? `<div class="small muted" style="margin-bottom:8px;">Faixa salarial do grupo: ${fmtMoeda(Math.min(...sal))} a ${fmtMoeda(Math.max(...sal))}. Informação para apoio à decisão — o sistema não sugere reajustes.</div>`:''}
+  <div class="card"><div class="table-wrap"><table>
+    <thead><tr><th>Colaborador</th><th>Função</th><th>Cargo / classe</th><th>Ativ.</th><th>Complexidade A/M/B</th><th>Admissão</th><th>Salário</th><th>Últ. atualiz.</th></tr></thead>
+    <tbody>${lista.map(c=>{ const a=fAtvDe(c.id); const n=x=>a.filter(y=>y.complexidade===x).length; const u=fUltSalario(c);
+      return `<tr><td class="name-cell">${esc(c.nome)}</td><td class="small">${esc(fFuncao(c))}</td><td class="small">${esc(fCargo(c))}</td><td>${a.length}</td><td>${n('Alta')}/${n('Média')}/${n('Baixa')}</td><td class="small">${c.admissao? fmtD(parseD(c.admissao)):'—'}</td><td>${fmtMoeda(c.salarioAtual)}</td><td class="small">${u? fmtD(parseD(u)):'—'}</td></tr>`; }).join('')}</tbody>
+  </table></div></div>${matriz}`;
+}
+
+// ---- relatórios ----
+function funcRelatorioDados(tipo, colabId){
+  const ativos=fAtivos(); const bk=a=>(a.backups||[]).map(b=>fNomeCurto(fColab(b.id))+(b.nivel==='Apto'?'':' (em treinamento)')).join(', ')||'— sem backup —';
+  const atv=ativos.flatMap(c=>fAtvDe(c.id).map(a=>({c,a})));
+  if(tipo==='desc'){
+    const l = colabId? atv.filter(x=>x.c.id===colabId) : atv;
+    return {titulo:'Descritivo de atividades'+(colabId? ' — '+fColab(colabId).nome:' por colaborador'), cols:['Colaborador','Atividade','Conhecimento','Complexidade','Backup(s)'], rows:l.map(({c,a})=>[c.nome,a.titulo,a.conhecimento||'—',a.complexidade||'—',bk(a)])};
+  }
+  if(tipo==='setor'){
+    const l=atv.slice().sort((x,y)=>setorNome(x.c.setorPrincipal).localeCompare(setorNome(y.c.setorPrincipal))||x.c.nome.localeCompare(y.c.nome));
+    return {titulo:'Descritivo de atividades por setor', cols:['Setor','Colaborador','Cargo','Atividade'], rows:l.map(({c,a})=>[setorNome(c.setorPrincipal),c.nome,fFuncao(c),a.titulo])};
+  }
+  if(tipo==='resp') return {titulo:'Responsáveis e backups', cols:['Atividade','Responsável','Backup(s)'], rows:atv.map(({c,a})=>[a.titulo,c.nome,bk(a)])};
+  if(tipo==='semb') return {titulo:'Atividades sem backup definido', cols:['Atividade','Responsável','Setor'], rows:atv.filter(x=>!(x.a.backups||[]).length).map(({c,a})=>[a.titulo,c.nome,setorNome(c.setorPrincipal)])};
+  if(tipo==='comp') return {titulo:'Comparativo de funções', cols:['Função','Colaborador','Atividades','Alta','Média','Baixa','Salário atual'], rows:ativos.slice().sort((a,b)=>fFuncao(a).localeCompare(fFuncao(b))||a.nome.localeCompare(b.nome)).map(c=>{ const a=fAtvDe(c.id); const n=x=>a.filter(y=>y.complexidade===x).length; return [fFuncao(c),c.nome,a.length,n('Alta'),n('Média'),n('Baixa'),fmtMoeda(c.salarioAtual)]; })};
+  return {titulo:'Cargos e salários', cols:['Colaborador','Cargo','Função exercida','Admissão','Salário atual','Última atualização'], rows:ativos.map(c=>{ const u=fUltSalario(c); return [c.nome,fCargo(c),c.funcaoExercida||'—',c.admissao? fmtD(parseD(c.admissao)):'—',fmtMoeda(c.salarioAtual),u? fmtD(parseD(u)):'—']; })};
+}
+function funcRelatorios(){
+  const r=funcRelatorioDados(FUNC.rel, FUNC.rel==='desc'?FUNC.relColab:'');
+  return `<div class="filters-bar">
+    <div class="field"><label>Relatório</label><select onchange="FUNC.rel=this.value;renderContentOnly()">${FUNC_REL.map(([id,l])=>`<option value="${id}" ${FUNC.rel===id?'selected':''}>${l}</option>`).join('')}</select></div>
+    ${FUNC.rel==='desc'? `<div class="field"><label>Colaborador</label><select onchange="FUNC.relColab=this.value;renderContentOnly()"><option value="">Todos</option>${fAtivos().map(c=>`<option value="${c.id}" ${FUNC.relColab===c.id?'selected':''}>${esc(c.nome)}</option>`).join('')}</select></div>`:''}
+    <div style="margin-left:auto;align-self:flex-end;display:flex;gap:8px;"><button class="btn" onclick="exportarRelatorioFunc('${FUNC.rel}','xlsx','${FUNC.rel==='desc'?FUNC.relColab:''}')">Exportar Excel</button><button class="btn btn-primary" onclick="exportarRelatorioFunc('${FUNC.rel}','pdf','${FUNC.rel==='desc'?FUNC.relColab:''}')">Exportar PDF</button></div></div>
+  <div class="small muted" style="margin-bottom:8px;">${r.rows.length} linha(s)</div>
+  <div class="card"><div class="table-wrap"><table><thead><tr>${r.cols.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead>
+  <tbody>${r.rows.map(l=>`<tr>${l.map(v=>`<td class="small">${esc(v)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${r.cols.length}" class="muted">Nada a listar.</td></tr>`}</tbody></table></div></div>`;
+}
+function fBaixarXlsx(r, nome){
+  const ws=XLSX.utils.aoa_to_sheet([r.cols, ...r.rows]);
+  ws['!cols']=r.cols.map((_,i)=>({wch:Math.min(60, Math.max(12, ...[r.cols[i], ...r.rows.map(x=>x[i])].map(v=>String(v==null?'':v).length+2)))}));
+  const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Relatório'); XLSX.writeFile(wb, nome+'.xlsx'); toast('Exportado: '+nome+'.xlsx');
+}
+function fBaixarPdf(r, nome){
+  if(!window.jspdf || !window.jspdf.jsPDF){ toast('Biblioteca de PDF não carregou. Verifique a internet e recarregue (Ctrl+F5).','danger'); return; }
+  const doc=new window.jspdf.jsPDF({orientation: r.cols.length>4?'landscape':'portrait', unit:'pt', format:'a4'});
+  doc.setFontSize(14); doc.setTextColor(27,42,74); doc.text(r.titulo, 40, 40);
+  doc.setFontSize(9); doc.setTextColor(120); doc.text('Registro de Imóveis de Assis/SP · gerado em '+new Date().toLocaleDateString('pt-BR'), 40, 55);
+  doc.autoTable({head:[r.cols], body:r.rows.map(l=>l.map(v=>String(v==null?'':v))), startY:68, styles:{fontSize:8.5, cellPadding:4}, headStyles:{fillColor:[27,42,74], textColor:255}, alternateRowStyles:{fillColor:[246,243,235]}, margin:{left:40,right:40}});
+  doc.save(nome+'.pdf'); toast('Exportado: '+nome+'.pdf');
+}
+function exportarRelatorioFunc(tipo, fmt, colabId){
+  const r=funcRelatorioDados(tipo, colabId||''); const nome='descritivo_'+tipo+(colabId? '_'+fNorm(fColab(colabId).nome).split(' ')[0]:'');
+  fmt==='pdf'? fBaixarPdf(r,nome) : fBaixarXlsx(r,nome);
+}
+function exportarCoberturaFunc(fmt){
+  const f=S.ferias.find(x=>x.id===FUNC.feriasId); if(!f) return; const c=fColab(f.colaboradorId); const p=fPeriodoFerias(f);
+  const rows=fAtvDe(c.id).map(a=>{ const s=fSituacaoAtividade(a,p.ini,p.fim,f.id);
+    return [(a.transf||{})[f.id]?'Sim':'Não', a.titulo, a.conhecimento||'a definir', s.bs.length? s.bs.map(b=>fNomeCurto(b.c)+(b.aus?' — ausente':b.nivel==='Apto'?' — apto':' — em treinamento')).join('; ') : 'SEM BACKUP']; });
+  const r={titulo:'Plano de cobertura de férias — '+c.nome+' ('+fmtD(parseD(p.ini))+' a '+fmtD(parseD(p.fim))+')', cols:['Repassada','Atividade','Conhecimento','Backup e situação'], rows};
+  const nome='cobertura_ferias_'+fNorm(c.nome).split(' ')[0];
+  fmt==='pdf'? fBaixarPdf(r,nome) : fBaixarXlsx(r,nome);
 }
 
 document.addEventListener('DOMContentLoaded', boot);
