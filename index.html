@@ -5011,7 +5011,8 @@ const FUNC_ATEND=['flavia','lara','leticia','aryane','cristiane'];
 const FUNC_QUAL=['ana_laura','maria_eduarda','felipe','isabela','giovana','juliana','gabriela','helen'];
 const FUNC_BACKUP_DEF = {
   nizoli:['leticia'], beatriz_torres:['leticia'], nayara:['nizoli'], leonardo:['vinicius'], vinicius:['juliana'], viviane:['nayana'], luiza:['EXT'],
-  cristiane:FUNC_ATEND, leticia:FUNC_ATEND, aryane:FUNC_ATEND,
+  cristiane:FUNC_ATEND, leticia:FUNC_ATEND, aryane:FUNC_ATEND, flavia:FUNC_ATEND, lara:FUNC_ATEND,
+  joao:[], juliana:['gabriela','helen'],
   felipe:FUNC_QUAL, gabriela:FUNC_QUAL, isabela:FUNC_QUAL, helen:FUNC_QUAL
 };
 function fBackupsDefinidosPara(key){
@@ -5048,7 +5049,7 @@ function fBackupsDasFerias(colabId){
   return ids;
 }
 function fAtividadesPreenchiveis(){
-  return S.atividades.filter(a=>{ const r=fColab(a.responsavelId); return r && r.status==='Ativo' && !(a.backups||[]).length && fBackupsDasFerias(a.responsavelId).length; });
+  return S.atividades.filter(a=>{ const r=fColab(a.responsavelId); return r && r.status==='Ativo' && !a.bkDef && !(a.backups||[]).length && fBackupsDasFerias(a.responsavelId).length; });
 }
 function fPreencherBackupsDasFerias(silencioso){
   let n=0; const quem=new Set();
