@@ -4919,9 +4919,13 @@ function fCargo(c){ const cg = cargoPorClasse(S, c.cargoClasse); return c.cargoT
 function fFuncao(c){ return c.funcaoExercida || fCargo(c); }
 function fNomeCurto(c){
   if(!c) return '—';
-  const p = c.nome.split(' '); const dup = fAtivos().filter(x=>x.id!==c.id && x.nome.split(' ')[0]===p[0]).length>0;
-  return dup ? p[0]+' '+p[1] : p[0];
+  const p=c.nome.split(' '), outros=fAtivos().filter(x=>x.id!==c.id);
+  const um=p[0], dois=p[0]+' '+p[1], ult=(p.length>2? dois+' ' : p[0]+' ')+p[p.length-1];
+  if(!outros.some(x=>x.nome.split(' ')[0]===um)) return um;
+  if(!outros.some(x=>x.nome.startsWith(dois+' '))) return dois;
+  return ult;
 }
+function fNomeBackup(b){ return b.externo? (b.nome||'Terceirizado') : fNomeCurto(fColab(b.id)); }
 function fAtvDe(colabId){ return (S.atividades||[]).filter(a=>a.responsavelId===colabId); }
 function fUltSalario(c){ const h=(c.historicoSalarial||[]).map(x=>x.data).filter(Boolean).sort(); return h.length? h[h.length-1] : null; }
 function fAuditar(c, texto){ logAudit('edicao','funcoes','Descritivo de '+(c?c.nome:'—')+': '+texto); }
@@ -4951,9 +4955,10 @@ function fFeriasParaCobertura(){
 // situação de cada atividade durante um período de férias
 function fSituacaoAtividade(a, ini, fim, feriasId){
   const bs = (a.backups||[]).map(b=>{
+    if(b.externo) return {c:null, nome:b.nome||'Terceirizado', nivel:'Apto', aus:null, externo:true};
     const c=fColab(b.id); const aus = fAusenteNoPeriodo(b.id, ini, fim, feriasId);
-    return {c, nivel:b.nivel, aus};
-  }).filter(b=>b.c);
+    return {c, nome:fNomeCurto(c), nivel:b.nivel, aus};
+  }).filter(b=>b.c||b.externo);
   const util = bs.filter(b=>!b.aus && b.nivel==='Apto');
   let st = 'ok';
   if(!bs.length) st='sem-backup'; else if(!util.length) st = bs.some(b=>!b.aus)? 'treino' : 'ausente';
@@ -4993,11 +4998,45 @@ function fImportarInicial(){
     });
   }));
   logAudit('importacao','funcoes','Importou o descritivo inicial de funções: '+novas+' atividade(s).');
+  fAplicarBackupsDefinidos(true);
   const comBackup = novas? fPreencherBackupsDasFerias(true) : 0;
   fSalvar(); renderContentOnly();
   if(comBackup) toast('Backup preenchido em '+comBackup+' atividade(s), a partir das férias.');
   toast(novas? novas+' atividade(s) importada(s).' : 'Nada novo para importar.', novas?'success':'info');
   if(nao.length) toast('Não encontrei no cadastro: '+nao.join(', '), 'warning');
+}
+
+// ---- backups definidos pela gestão (aplicados uma vez nas atividades importadas; edições manuais depois não são sobrescritas) ----
+const FUNC_ATEND=['flavia','lara','leticia','aryane','cristiane'];
+const FUNC_QUAL=['ana_laura','maria_eduarda','felipe','isabela','giovana','juliana','gabriela','helen'];
+const FUNC_BACKUP_DEF = {
+  nizoli:['leticia'], beatriz_torres:['leticia'], nayara:['nizoli'], leonardo:['vinicius'], vinicius:['juliana'], viviane:['nayana'], luiza:['EXT'],
+  cristiane:FUNC_ATEND, leticia:FUNC_ATEND, aryane:FUNC_ATEND,
+  felipe:FUNC_QUAL, gabriela:FUNC_QUAL, isabela:FUNC_QUAL, helen:FUNC_QUAL
+};
+function fBackupsDefinidosPara(key){
+  const ativos=fAtivos(); const out=[];
+  FUNC_BACKUP_DEF[key].forEach(k=>{
+    if(k==='EXT'){ out.push({id:'ext-terceirizado', externo:true, nome:'Terceirizado', nivel:'Apto'}); return; }
+    if(k===key) return;
+    const c=ativos.find(x=>FUNC_MATCH[k](fNorm(x.nome))); if(c) out.push({id:c.id, nivel:'Apto'});
+  });
+  return out;
+}
+function fAtividadesComBackupDefinido(){
+  const r=[];
+  Object.keys(FUNC_BACKUP_DEF).forEach(key=>{
+    const c=fAtivos().find(x=>FUNC_MATCH[key](fNorm(x.nome))); if(!c) return;
+    S.atividades.forEach(a=>{ if(a.responsavelId===c.id && a.id.startsWith('fs-'+key+'-') && !a.bkDef) r.push({a,key}); });
+  });
+  return r;
+}
+function fAplicarBackupsDefinidos(silencioso){
+  const l=fAtividadesComBackupDefinido(); const cache={}; const quem=new Set();
+  l.forEach(({a,key})=>{ cache[key]=cache[key]||fBackupsDefinidosPara(key); a.backups=cache[key].map(b=>({...b})); a.bkDef=true; quem.add(key); });
+  if(l.length){ logAudit('importacao','funcoes','Aplicou os backups definidos pela gestão em '+l.length+' atividade(s) de '+quem.size+' colaborador(es).'); fSalvar(); }
+  if(!silencioso){ renderContentOnly(); toast(l.length? 'Backups aplicados em '+l.length+' atividade(s).' : 'Nada a aplicar.', l.length?'success':'info'); }
+  return l.length;
 }
 
 // ---- backups já cadastrados nas férias (campo "Backup (substituto)") ----
@@ -5046,7 +5085,9 @@ function funcInicio(){
   if(FUNC.setor) lista = lista.filter(c=>c.setorPrincipal===FUNC.setor);
   const pend = fPendentesImportacao();
   const pree = fAtividadesPreenchiveis().length;
+  const pdef = fAtividadesComBackupDefinido().length;
   return `
+  ${pdef? `<div class="card card-pad" style="margin-bottom:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;"><div><b>Backups definidos pela gestão</b><div class="small muted">${pdef} atividade(s) ainda sem os backups informados (Atendimento, Qualificação, Letícia, Vinicius, Nayana etc.). Aplicar substitui o backup dessas atividades pelos nomes definidos.</div></div><button class="btn btn-primary" onclick="fAplicarBackupsDefinidos()">Aplicar backups</button></div>`:''}
   ${pree? `<div class="card card-pad" style="margin-bottom:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;"><div><b>Backups já cadastrados nas férias</b><div class="small muted">${pree} atividade(s) estão sem backup, mas o colaborador já tem um substituto indicado nas férias. Posso preencher usando esses nomes (como "Apto"); atividades que já têm backup não são alteradas.</div></div><button class="btn btn-primary" onclick="fPreencherBackupsDasFerias()">Preencher backups</button></div>`:''}
   ${pend? `<div class="card card-pad" style="margin-bottom:14px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;"><div><b>Descritivo inicial pronto para importar</b><div class="small muted">${pend} atividade(s) da lista enviada ainda não estão no sistema. Responsável já vem preenchido; backup, grau de conhecimento e complexidade ficam em branco para a gestão definir.</div></div><button class="btn btn-primary" onclick="fImportarInicial()">Importar descritivo</button></div>`:''}
   <div class="grid grid-4" style="margin-bottom:16px;">
@@ -5102,7 +5143,7 @@ function viewFuncoesFicha(id){
         <div style="flex:1;min-width:0;">
           <div style="${a.ok?'text-decoration:line-through;color:var(--ink-40);':''}font-weight:500;">${esc(a.titulo)}</div>
           <div class="small" style="margin-top:3px;">${a.conhecimento? selo('Conhecimento: '+a.conhecimento,'info'):selo('Conhecimento a definir','neutral')} ${a.complexidade? selo('Complexidade: '+a.complexidade, a.complexidade==='Alta'?'danger':a.complexidade==='Média'?'warning':'success'):''}</div>
-          <div class="small" style="margin-top:4px;">Backup: ${(a.backups||[]).length? a.backups.map(b=>esc(fNomeCurto(fColab(b.id)))+(b.nivel==='Apto'?'':' <span class="muted">(em treinamento)</span>')).join(', ') : '<span style="color:var(--danger);">sem backup definido</span>'}</div>
+          <div class="small" style="margin-top:4px;">Backup: ${(a.backups||[]).length? a.backups.map(b=>esc(fNomeBackup(b))+(b.nivel==='Apto'?'':' <span class="muted">(em treinamento)</span>')).join(', ') : '<span style="color:var(--danger);">sem backup definido</span>'}</div>
           ${a.obs? `<div class="small muted" style="margin-top:3px;white-space:pre-wrap;">${esc(a.obs)}</div>`:''}
         </div>
         <div style="display:flex;gap:6px;flex-shrink:0;"><button class="btn btn-sm" onclick="abrirFormAtividade('${a.id}')">Editar</button><button class="btn btn-sm" onclick="abrirTransferirAtividade('${a.id}')">Transferir</button><button class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="excluirAtividade('${a.id}')">Excluir</button></div>
@@ -5144,6 +5185,7 @@ function abrirFormAtividade(id, colabIdNovo){
         <input type="checkbox" style="width:auto;flex:none;" ${bk[c.id]?'checked':''}><span style="flex:1;font-size:13px;">${esc(c.nome)}</span>
         <select style="font-size:12px;width:auto;flex:none;"><option value="Apto" ${bk[c.id]!=='Em treinamento'?'selected':''}>Apto</option><option value="Em treinamento" ${bk[c.id]==='Em treinamento'?'selected':''}>Em treinamento</option></select></div>`).join('')}
     </div></div>
+  <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:12px;"><input type="checkbox" id="fa-ext" style="width:auto;flex:none;" ${(a?a.backups:[]).some(b=>b.externo)?'checked':''}> Também há backup terceirizado (externo ao cartório)</label>
   <div class="field"><label>Observações e orientações importantes</label><textarea id="fa-obs" rows="3">${esc(a?a.obs:'')}</textarea></div>`;
   openModal(a?'Editar atividade':'Nova atividade', body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="salvarAtividade('${id||''}')">Salvar</button>`, true);
 }
@@ -5155,6 +5197,7 @@ function salvarAtividade(id){
   const titulo=q('#fa-titulo').value.trim(); if(!titulo){ toast('Informe o nome da atividade.','danger'); return; }
   const resp=q('#fa-resp').value;
   const backups=qa('.fa-bk').filter(d=>d.dataset.id!==resp && q('input',d).checked).map(d=>({id:d.dataset.id, nivel:q('select',d).value}));
+  if(q('#fa-ext').checked) backups.push({id:'ext-terceirizado', externo:true, nome:'Terceirizado', nivel:'Apto'});
   const dados={titulo, responsavelId:resp, conhecimento:q('#fa-conh').value, complexidade:q('#fa-compl').value, obs:q('#fa-obs').value.trim(), backups};
   const r=fColab(resp);
   if(id){
@@ -5242,7 +5285,7 @@ function funcCobertura(){
       <tbody>${linhas.map(({a,s})=>`<tr>
         <td><input type="checkbox" style="width:auto;" ${(a.transf||{})[f.id]?'checked':''} onchange="marcarTransferida('${a.id}','${f.id}',this.checked)"></td>
         <td>${esc(a.titulo)}</td><td class="small">${esc(a.conhecimento||'a definir')}</td>
-        <td class="small">${s.bs.length? s.bs.map(b=>{ const t=esc(fNomeCurto(b.c)); return b.aus? `<span style="color:var(--danger);">${t} — ausente (${b.aus})</span>` : b.nivel==='Apto'? `<span style="color:var(--success);">${t} — apto</span>` : `<span style="color:var(--warning);">${t} — em treinamento</span>`; }).join('<br>') : '<span style="color:var(--danger);">SEM BACKUP — definir quem assume</span>'}</td></tr>`).join('')}</tbody>
+        <td class="small">${s.bs.length? s.bs.map(b=>{ const t=esc(b.nome); return b.aus? `<span style="color:var(--danger);">${t} — ausente (${b.aus})</span>` : b.nivel==='Apto'? `<span style="color:var(--success);">${t} — apto</span>` : `<span style="color:var(--warning);">${t} — em treinamento</span>`; }).join('<br>') : '<span style="color:var(--danger);">SEM BACKUP — definir quem assume</span>'}</td></tr>`).join('')}</tbody>
     </table></div>` : `<div class="muted small">Este colaborador não tem atividades no descritivo.</div>`}
   </div>`;
 }
@@ -5270,7 +5313,7 @@ function funcComparativo(){
 
 // ---- relatórios ----
 function funcRelatorioDados(tipo, colabId){
-  const ativos=fAtivos(); const bk=a=>(a.backups||[]).map(b=>fNomeCurto(fColab(b.id))+(b.nivel==='Apto'?'':' (em treinamento)')).join(', ')||'— sem backup —';
+  const ativos=fAtivos(); const bk=a=>(a.backups||[]).map(b=>fNomeBackup(b)+(b.nivel==='Apto'?'':' (em treinamento)')).join(', ')||'— sem backup —';
   const atv=ativos.flatMap(c=>fAtvDe(c.id).map(a=>({c,a})));
   if(tipo==='desc'){
     const l = colabId? atv.filter(x=>x.c.id===colabId) : atv;
@@ -5315,7 +5358,7 @@ function exportarRelatorioFunc(tipo, fmt, colabId){
 function exportarCoberturaFunc(fmt){
   const f=S.ferias.find(x=>x.id===FUNC.feriasId); if(!f) return; const c=fColab(f.colaboradorId); const p=fPeriodoFerias(f);
   const rows=fAtvDe(c.id).map(a=>{ const s=fSituacaoAtividade(a,p.ini,p.fim,f.id);
-    return [(a.transf||{})[f.id]?'Sim':'Não', a.titulo, a.conhecimento||'a definir', s.bs.length? s.bs.map(b=>fNomeCurto(b.c)+(b.aus?' — ausente':b.nivel==='Apto'?' — apto':' — em treinamento')).join('; ') : 'SEM BACKUP']; });
+    return [(a.transf||{})[f.id]?'Sim':'Não', a.titulo, a.conhecimento||'a definir', s.bs.length? s.bs.map(b=>b.nome+(b.aus?' — ausente':b.nivel==='Apto'?' — apto':' — em treinamento')).join('; ') : 'SEM BACKUP']; });
   const r={titulo:'Plano de cobertura de férias — '+c.nome+' ('+fmtD(parseD(p.ini))+' a '+fmtD(parseD(p.fim))+')', cols:['Repassada','Atividade','Conhecimento','Backup e situação'], rows};
   const nome='cobertura_ferias_'+fNorm(c.nome).split(' ')[0];
   fmt==='pdf'? fBaixarPdf(r,nome) : fBaixarXlsx(r,nome);
