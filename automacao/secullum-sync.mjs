@@ -122,11 +122,24 @@ const candidatos = atestados.filter((a) =>
   !(enviados[a.id] && enviados[a.id].status === 'ok'));
 console.log(`atestados no RH: ${atestados.length}; novos a enviar (desde ${DESDE}): ${candidatos.length}`);
 
+
+// Texto do motivo no Secullum: o que a Bea lançou no RH, SEM o CID (nem a descrição do CID).
+const pareceCid = (t, a) => /\b[A-TV-Z]\d{2}(\.\d{1,2})?\b/i.test(t) || (a.cid && t.toUpperCase().includes(String(a.cid).toUpperCase())) || (a.cidDescricao && t.toLowerCase().includes(String(a.cidDescricao).toLowerCase()));
+function montarMotivo(a) {
+  const partes = ['Atestado médico'];
+  if (a.medico) partes.push(`Dr(a). ${String(a.medico).trim()}`);
+  if (a.crm) partes.push(`CRM ${String(a.crm).trim()}`);
+  if (a.tipoAtendimento) partes.push(String(a.tipoAtendimento).trim());
+  const obs = String(a.observacao || '').trim();
+  if (obs && !pareceCid(obs, a)) partes.push(obs);
+  return partes.join(' · ').slice(0, 250);
+}
+
 let ok = 0, semFuncionario = 0, erro = 0;
 for (const a of candidatos) {
   const cb = colabPorId.get(a.colaboradorId); const f = cb ? acharFunc(cb, porFolha, porNome, porPN) : null;
   if (!f || (!f.cpf && !f.pis)) { semFuncionario++; continue; }
-  const corpo = { dataInclusao: new Date().toISOString().slice(0, 10), inicio: a.dataInicial, fim: a.dataFinal, motivo: 'Atestado médico', justificativaNome: JUSTIFICATIVA };
+  const corpo = { dataInclusao: new Date().toISOString().slice(0, 10), inicio: a.dataInicial, fim: a.dataFinal, motivo: montarMotivo(a), justificativaNome: JUSTIFICATIVA };
   if (f.cpf) corpo.cpf = f.cpf; if (f.pis) corpo.numeroPis = f.pis;
   if (DRY) { ok++; continue; }
   const r = await http(`${API}/FuncionariosAfastamentos`, tk, banco, {
