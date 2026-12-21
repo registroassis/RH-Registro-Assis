@@ -114,8 +114,11 @@ function ocorrencias(r) {
     const texto = bat.some((v) => v && !hora.test(v)); // justificativa, folga, feriado...
     const faltou = iFalta >= 0 && /[1-9]/.test(c[iFalta] || '');
     const dbg = `batidas=${JSON.stringify(bat.map((v) => v.replace(/\d/g, '9')))} faltas=${JSON.stringify((c[iFalta] || '').replace(/\d/g, '9'))} dow=${new Date(data + 'T12:00:00Z').getUTCDay()} outrasColunasComTexto=${JSON.stringify(c.map((v, i) => (!iBat.includes(i) && i !== iData && /[A-Za-zÀ-ú]{2,}/.test(v) ? cols[i] + ':' + v : null)).filter(Boolean))}`;
-    if (faltou) out.push({ data, tipo: 'falta', valor: c[iFalta], dbg });
-    else if (!texto && marcadas % 2 === 1) out.push({ data, tipo: 'batida', dbg });
+    const fm = (() => { const m = (c[iFalta] || '').match(/(\d+):(\d{2})/); return m ? +m[1] * 60 + +m[2] : 0; })();
+    if (texto) continue; // justificativa, folga, feriado, atestado...
+    if (marcadas === 0 && faltou) out.push({ data, tipo: 'falta', valor: c[iFalta], dbg });
+    else if (marcadas % 2 === 1) out.push({ data, tipo: 'batida', dbg });
+    else if (marcadas > 0 && marcadas <= 2 && fm >= 60) out.push({ data, tipo: 'batida', dbg }); // só 1 par de batidas e muitas horas faltando
   }
   return out;
 }
