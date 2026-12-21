@@ -49,7 +49,7 @@ td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;f
 <div id="app"></div>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js';
-import { getFirestore, doc, getDoc, setDoc } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js';
+import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js';
 const app = initializeApp({ apiKey:"AIzaSyDmYAjYeGQ8l2wfkzD76HdY5UaHQWO7KZQ", authDomain:"rh---registro-assis.firebaseapp.com", projectId:"rh---registro-assis", appId:"1:843775357323:web:911d17158b2dac72883f8e" });
 const db = getFirestore(app), auth = getAuth(app);
@@ -105,13 +105,21 @@ async function telaSaldo(u) {
   document.body.className = '';
   A.innerHTML = `<div class="top"><div class="t">${LOGOS}<div><small>Meu banco de horas</small><h2>${esc(nome)}</h2></div></div><button class="btn sm" id="out">Sair</button></div><div class="main"><div id="sd" class="hint">Carregando seu saldo…</div></div>`;
   $('#out').onclick = () => signOut(auth);
+  window.__k = k;
   try {
     const s = await getDoc(doc(db, 'horas_saldos', k));
     if (!s.exists()) { $('#sd').textContent = 'Seu saldo ainda não foi carregado. Volte mais tarde.'; return; }
     const d = s.data(), br = (x) => (x || '').split('-').reverse().join('/');
     $('#sd').outerHTML = (d.itens.filter((i) => /saldo/i.test(i.rotulo)).length ? d.itens.filter((i) => /saldo/i.test(i.rotulo)).map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) ? 'neg' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Volte mais tarde ou fale com o RH.</div></div>')
       + ((d.ocorrencias || []).length ? `<div class="alert"><b>Atenção: confira estes dias</b><ul>${d.ocorrencias.map((o) => `<li>${br(o.data)} — ${o.tipo === 'falta' ? 'horas em falta' + (o.valor ? ' (' + esc(o.valor) + ')' : '') + ' — falta, atraso ou saída antecipada' : 'pode ter esquecido de bater o ponto'}</li>`).join('')}</ul><div class="hint">Se esqueceu de bater o ponto ou tem justificativa, fale com o RH.</div></div>` : '<div class="okmsg">✔ Nenhuma falta ou batida esquecida no período.</div>')
+      + `<button class="btn block" id="atz">Atualizar agora</button><div class="hint" id="atzm"></div>`
       + `<p class="hint">Posição até ontem (${br(d.ate)}). Período ${br(d.de)} a ${br(d.ate)} · atualizado em ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}. Em caso de dúvida, fale com o RH.</p>`;
+    $('#atz').onclick = async () => {
+      $('#atz').disabled = true;
+      try { await setDoc(doc(db, 'horas_pedidos', k), { em: new Date().toISOString(), ts: serverTimestamp() }); $('#atzm').textContent = 'Pedido enviado. Seu saldo é atualizado em até 10 minutos; depois, feche e abra esta página.'; }
+      catch { $('#atzm').textContent = 'Você já pediu há pouco. Aguarde uns 10 minutos para pedir de novo.'; }
+      setTimeout(() => { $('#atz').disabled = false; }, 600000);
+    };
   } catch { $('#sd').textContent = 'Não foi possível carregar. Tente de novo.'; }
 }
 try { await carregarLista(); } catch {}

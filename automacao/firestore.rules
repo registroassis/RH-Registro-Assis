@@ -27,6 +27,16 @@ service cloud.firestore {
       allow delete: if adm();
     }
 
+    // Pedido "Atualizar agora": só a própria pessoa, no máximo 1 a cada 10 minutos
+    match /horas_pedidos/{cod} {
+      allow read: if request.auth != null && exists(/databases/$(database)/documents/horas_vinculos/$(cod))
+                  && get(/databases/$(database)/documents/horas_vinculos/$(cod)).data.uid == request.auth.uid;
+      allow create, update: if request.auth != null && exists(/databases/$(database)/documents/horas_vinculos/$(cod))
+                  && get(/databases/$(database)/documents/horas_vinculos/$(cod)).data.uid == request.auth.uid
+                  && request.resource.data.keys().hasOnly(['em', 'ts']) && request.resource.data.ts == request.time
+                  && (resource == null || request.time > resource.data.ts + duration.value(10, 'm'));
+    }
+
     // Saldo: cada pessoa lê só o seu
     match /horas_saldos/{cod} {
       allow read: if request.auth != null

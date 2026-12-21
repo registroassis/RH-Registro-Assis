@@ -111,16 +111,36 @@ const antigos = new Map(((await lista.get()).data()?.itens || []).map((i) => [i.
 const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false, nOc = 0, comSaldo = 0, esperado = 0, limite = false;
 for (const c of colabs) { const k = cod(semZeros(c.matricula)); itens.push({ cod: k, nome: c.nome, v: antigos.get(k) || 1 }); }
 if (!DRY) await lista.set({ itens, atualizadoEm: new Date().toISOString() }); // nomes primeiro: não dependem das consultas
-for (const c of colabs) {
-  const m = semZeros(c.matricula); const k = cod(m);
+
+// ---- Orçamento de consultas por hora (limite da Secullum: 100/hora) ----
+// 70 para a atualização automática (em lotes, de 10 em 10 min) e 30 reservadas para quando um colaborador pede "Atualizar agora".
+const LIM_AUTO = Number(process.env.HORAS_LIM_AUTO || 70), LIM_MAN = Number(process.env.HORAS_LIM_MANUAL || 30), LOTE = Number(process.env.HORAS_LOTE || 11);
+const horaChave = new Date().toISOString().slice(0, 13);
+const ctlRef = db.collection('horas_controle').doc('consumo');
+let ctl = (await ctlRef.get()).data() || {};
+if (ctl.hora !== horaChave) ctl = { hora: horaChave, auto: 0, manual: 0 };
+const atual = new Map((await db.collection('horas_saldos').get()).docs.map((d) => [d.id, d.data().atualizadoEm || '']));
+const pedidos = new Map((await db.collection('horas_pedidos').get()).docs.map((d) => [d.id, d.data().ts?.toDate?.().toISOString() || '']));
+const porCod = new Map(colabs.map((c) => [cod(semZeros(c.matricula)), c]));
+const manuais = [...pedidos.entries()].filter(([k, em]) => porCod.has(k) && em > (atual.get(k) || '')).sort((x, y) => (x[1] < y[1] ? -1 : 1))
+  .slice(0, Math.max(0, LIM_MAN - ctl.manual)).map(([k]) => k);
+const nAuto = Math.max(0, Math.min(LOTE, LIM_AUTO - ctl.auto));
+const autos = [...porCod.keys()].filter((k) => !manuais.includes(k)).sort((x, y) => ((atual.get(x) || '') < (atual.get(y) || '') ? -1 : 1)).slice(0, nAuto);
+console.log(`consultas nesta hora até agora: automáticas ${ctl.auto}/${LIM_AUTO}, por pedido ${ctl.manual}/${LIM_MAN}; neste ciclo: ${autos.length} automáticas + ${manuais.length} por pedido`);
+const fila = [...manuais.map((k) => [k, 'manual']), ...autos.map((k) => [k, 'auto'])];
+
+for (const [k, tipo] of fila) {
+  const c = porCod.get(k);
+  const m = semZeros(c.matricula);
   const f = acharFunc(c, porFolha, porNome, porPN);
-  if (!f || (!f.cpf && !f.pis)) { sem++; continue; }
+  if (!f || (!f.cpf && !f.pis)) { sem++; if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: [], ocorrencias: [], atualizadoEm: new Date().toISOString(), semCadastro: true }); continue; }
   const corpo = { dataInicial: iso(ini), dataFinal: iso(fim) };
   if (f.cpf) corpo.funcionarioCpf = f.cpf; else corpo.funcionarioPis = f.pis;
+  ctl[tipo]++;
   let r, tentativas = 0;
   for (;;) {
     r = await fetch(`${API}/Calcular`, { method: 'POST', headers: { ...H(banco), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
-    if (r.status !== 429 || ++tentativas > 20 || esperado > 1500) break;
+    if (r.status !== 429 || ++tentativas > 3 || esperado > 240) break;
     const seg = Math.min(Math.max(Number(r.headers.get('retry-after')) || 90, 30), 300); // limite da Secullum: 100 consultas/hora
     if (tentativas === 1) console.log('limite de consultas da Secullum atingido; aguardando para continuar');
     esperado += seg; await new Promise((res) => setTimeout(res, seg * 1000));
@@ -146,6 +166,7 @@ for (const c of colabs) {
   ok++; if (saldo) comSaldo++;
   if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc, de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
 }
+if (!DRY) await ctlRef.set(ctl);
 console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok} (com saldo do banco de horas: ${comSaldo}); dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
 if (limite) console.log('Parou no limite de consultas da Secullum; os saldos já gravados foram mantidos e o próximo ciclo continua.');
 if (erro) process.exitCode = 1; // limite de consultas não conta como erro
