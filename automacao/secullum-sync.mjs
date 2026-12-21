@@ -5,7 +5,7 @@
 // - Logs públicos: só contagens, nunca nomes, CPFs, datas ou matrículas.
 import admin from 'firebase-admin';
 
-const DRY = (process.env.DRY_RUN || 'true') !== 'false';
+const DRY = !/false/i.test(process.env.DRY_RUN || 'true');
 const DESDE = process.env.SYNC_DESDE || new Date().toISOString().slice(0, 10);
 const JUSTIFICATIVA = process.env.SECULLUM_JUSTIFICATIVA || 'AT. MED';
 const AUTH = 'https://autenticador.secullum.com.br';

@@ -3,7 +3,7 @@
 import admin from 'firebase-admin';
 import { createHash } from 'node:crypto';
 
-const DRY = (process.env.DRY_RUN || 'true') !== 'false';
+const DRY = !/false/i.test(process.env.DRY_RUN || 'true');
 const AUTH = 'https://autenticador.secullum.com.br';
 const API = 'https://pontowebintegracaoexterna.secullum.com.br/IntegracaoExterna';
 const falha = (m) => { console.error('ERRO: ' + m); process.exit(1); };
