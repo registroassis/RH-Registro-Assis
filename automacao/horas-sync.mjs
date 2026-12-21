@@ -117,7 +117,7 @@ for (const c of colabs) {
   const corpo = { dataInicial: iso(ini), dataFinal: iso(fim) };
   if (f.cpf) corpo.funcionarioCpf = f.cpf; else corpo.funcionarioPis = f.pis;
   const r = await fetch(`${API}/Calcular`, { method: 'POST', headers: { ...H(banco), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
-  if (!r.ok) { erro++; continue; }
+  if (!r.ok) { erro++; console.log(`erro HTTP ${r.status} ao calcular um colaborador`); continue; }
   const rj = await r.json();
   const ps = pares(rj); const oc = ocorrencias(rj); nOc += oc.length;
   if (!rotulosMostrados) { console.log('colunas retornadas pela Secullum: ' + ps.map(([a]) => a).join(' | ')); rotulosMostrados = true; }
@@ -126,6 +126,12 @@ for (const c of colabs) {
   const iBT = cols.findIndex((x) => /^bsaldo$/i.test(x)); // saldo acumulado dia a dia: vale o da última linha (ontem)
   let saldo = '';
   for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l)[iBT]; if (iBT >= 0 && /^[+-]?\d{1,3}:\d{2}$/.test(v || '')) saldo = v; }
+  if (!globalThis.__dbg) { globalThis.__dbg = 1;
+    const L = rj.linhas || rj.Linhas || [];
+    const mask = (v) => String(v ?? '').replace(/\d/g, '9');
+    console.log(`diag: colunas=${cols.length}; linhas=${L.length}; indice BSaldo=${iBT}; linha0 é ${Array.isArray(L[0]) ? 'lista' : typeof L[0]}; células linha0=${L[0] ? celulas(L[0]).length : 0}; chaves linha0=${L[0] && !Array.isArray(L[0]) ? Object.keys(L[0]).slice(0, 12).join(',') : '-'}`);
+    console.log('diag: BSaldo (últimas 3, dígitos mascarados): ' + L.slice(-3).map((l) => JSON.stringify(mask(celulas(l)[iBT]))).join(' '));
+  }
   const sel = [];
   if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
   ok++; if (saldo) comSaldo++;
