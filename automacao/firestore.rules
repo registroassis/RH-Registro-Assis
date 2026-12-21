@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Administradores da área de banco de horas (tela horas/admin.html)
+    function adm() {
+      return request.auth != null && request.auth.token.email in [
+        'financeiro@registroassis.com.br'
+        // , 'EMAIL_DO_GILBERTO@...'   <- acrescentar aqui (com vírgula antes)
+      ];
+    }
+    // Só o login do RH enxerga os dados do RH
+    function rh() {
+      return request.auth != null && request.auth.token.email == 'financeiro@registroassis.com.br';
+    }
+    match /rhu/{d} { allow read, write: if rh(); }
+    match /rhu_backups/{d=**} { allow read, write: if rh(); }
+    match /rhu_integracao/{d} { allow read, write: if rh(); }
+
+    // Lista de nomes (sem saldos): qualquer pessoa pode ler; só admin altera
+    match /horas_publico/{d} { allow read: if true; allow write: if adm(); }
+
+    // Quem já se cadastrou em cada nome
+    match /horas_vinculos/{cod} {
+      allow read: if adm() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid
+                    && request.auth.token.email.matches('^' + cod + '\\.v[0-9]+@horas\\.registroassis\\.local$');
+      allow delete: if adm();
+    }
+
+    // Saldo: cada pessoa lê só o seu
+    match /horas_saldos/{cod} {
+      allow read: if request.auth != null
+                  && exists(/databases/$(database)/documents/horas_vinculos/$(cod))
+                  && get(/databases/$(database)/documents/horas_vinculos/$(cod)).data.uid == request.auth.uid;
+    }
+  }
+}

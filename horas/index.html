@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meu banco de horas · Registro Assis</title>
+<style>
+:root{--ink:#152A50;--brass:#D3A521;--bg:#F5F5F4;--card:#fff;--text:#1D2433;--muted:#5E6779;--line:#D5D8E0;--bad:#B3261E}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:16px}
+.w{max-width:460px;margin:0 auto}
+header{border-bottom:3px solid var(--brass);padding:8px 0 12px;margin-bottom:16px}
+h1{font-size:20px;color:var(--ink);margin:0}.sub{color:var(--muted);font-size:13px;margin:2px 0 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:12px}
+label{display:block;font-weight:600;font-size:14px;margin:12px 0 4px}
+select,input{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text)}
+button{font:inherit;font-weight:600;padding:12px 16px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:#fff;width:100%;margin-top:16px;cursor:pointer}
+button.sec{background:#fff;color:var(--ink)}button:disabled{opacity:.5}
+.link{background:none;border:0;color:var(--ink);text-decoration:underline;width:auto;padding:4px;margin-top:8px;font-weight:500}
+.err{color:var(--bad);font-size:14px;margin-top:10px;min-height:1em}.hint{color:var(--muted);font-size:13px;margin-top:8px}
+.big{border:2px solid var(--brass);border-radius:12px;padding:14px 16px;margin-bottom:10px;background:#fff}
+.big .l{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:600}
+.big .v{font-size:32px;font-weight:700;color:var(--ink)}
+.neg{color:var(--bad)!important}
+</style>
+</head>
+<body>
+<div class="w">
+<header><h1>Meu banco de horas</h1><p class="sub">Registro de Imóveis de Assis</p></header>
+<div id="app"><div class="card">Carregando…</div></div>
+</div>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js';
+import { getFirestore, doc, getDoc, setDoc } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js';
+const app = initializeApp({ apiKey:"AIzaSyDmYAjYeGQ8l2wfkzD76HdY5UaHQWO7KZQ", authDomain:"rh---registro-assis.firebaseapp.com", projectId:"rh---registro-assis", appId:"1:843775357323:web:911d17158b2dac72883f8e" });
+const db = getFirestore(app), auth = getAuth(app);
+const $ = (s) => document.querySelector(s), A = $('#app');
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+const mail = (it) => `${it.cod}.v${it.v || 1}@horas.registroassis.local`;
+let lista = [], primeiro = false;
+
+async function carregarLista() {
+  const s = await getDoc(doc(db, 'horas_publico', 'lista'));
+  lista = (s.exists() ? s.data().itens : []).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+function telaLogin(msg = '') {
+  A.innerHTML = `<div class="card">
+    <label for="nm">Escolha o seu nome</label>
+    <select id="nm"><option value="">— selecione —</option>${lista.map((i) => `<option value="${i.cod}">${esc(i.nome)}</option>`).join('')}</select>
+    <label for="pw">${primeiro ? 'Crie uma senha (mínimo 6 caracteres)' : 'Senha'}</label>
+    <input id="pw" type="password" autocomplete="${primeiro ? 'new-password' : 'current-password'}">
+    ${primeiro ? '<label for="pw2">Repita a senha</label><input id="pw2" type="password" autocomplete="new-password">' : ''}
+    <button id="go">${primeiro ? 'Criar meu acesso' : 'Entrar'}</button>
+    <div class="err" id="er">${esc(msg)}</div>
+    <button class="link" id="tg">${primeiro ? 'Já tenho acesso — entrar' : 'É o meu primeiro acesso'}</button>
+    ${primeiro ? '<p class="hint">Atenção: escolha o SEU nome. Depois de cadastrado, ele fica ligado à sua senha. Se escolher o nome errado, avise o RH.</p>' : ''}
+  </div>`;
+  $('#tg').onclick = () => { primeiro = !primeiro; telaLogin(); };
+  $('#go').onclick = enviar;
+}
+async function enviar() {
+  const it = lista.find((i) => i.cod === $('#nm').value), pw = $('#pw').value, er = $('#er');
+  if (!it) { er.textContent = 'Escolha o seu nome.'; return; }
+  if (pw.length < 6) { er.textContent = 'A senha precisa ter pelo menos 6 caracteres.'; return; }
+  $('#go').disabled = true; er.textContent = '';
+  try {
+    if (primeiro) {
+      if (pw !== $('#pw2').value) { er.textContent = 'As senhas não são iguais.'; $('#go').disabled = false; return; }
+      const c = await createUserWithEmailAndPassword(auth, mail(it), pw);
+      await setDoc(doc(db, 'horas_vinculos', it.cod), { uid: c.user.uid, em: new Date().toISOString() });
+    } else await signInWithEmailAndPassword(auth, mail(it), pw);
+  } catch (e) {
+    const c = e.code || '';
+    er.textContent = c.includes('email-already-in-use') ? 'Esse nome já foi cadastrado. Use “Já tenho acesso”. Se não foi você, avise o RH.'
+      : c.includes('invalid-credential') || c.includes('wrong-password') || c.includes('user-not-found') ? 'Senha incorreta ou nome ainda não cadastrado.'
+      : c.includes('too-many') ? 'Muitas tentativas. Aguarde alguns minutos.'
+      : c.includes('operation-not-allowed') ? 'Cadastro ainda não liberado. Avise o RH.' : 'Não foi possível entrar. Tente de novo.';
+    $('#go').disabled = false;
+  }
+}
+async function telaSaldo(u) {
+  const k = (u.email || '').split('.v')[0];
+  const nome = (lista.find((i) => i.cod === k) || {}).nome || '';
+  A.innerHTML = `<div class="card"><b>${esc(nome)}</b><div id="sd" class="hint">Carregando seu saldo…</div></div><button class="sec" id="out">Sair</button>`;
+  $('#out').onclick = () => signOut(auth);
+  try {
+    const s = await getDoc(doc(db, 'horas_saldos', k));
+    if (!s.exists()) { $('#sd').textContent = 'Seu saldo ainda não foi carregado. Volte mais tarde.'; return; }
+    const d = s.data(), br = (x) => (x || '').split('-').reverse().join('/');
+    $('#sd').outerHTML = (d.itens.length ? d.itens.map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) ? 'neg' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<p>Nenhum saldo disponível.</p>')
+      + `<p class="hint">Período ${br(d.de)} a ${br(d.ate)} · atualizado em ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}. Em caso de dúvida, fale com o RH.</p>`;
+  } catch { $('#sd').textContent = 'Não foi possível carregar. Tente de novo.'; }
+}
+try { await carregarLista(); } catch {}
+onAuthStateChanged(auth, (u) => (u ? telaSaldo(u) : telaLogin()));
+</script>
+</body>
+</html>
