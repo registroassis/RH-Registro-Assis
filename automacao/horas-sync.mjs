@@ -81,7 +81,21 @@ function pares(r) {
 }
 
 const txt = (c) => (c == null ? '' : typeof c === 'object' ? String(c.valor ?? c.texto ?? c.text ?? c.value ?? '') : String(c)).trim();
-const celulas = (l) => (Array.isArray(l) ? l : Array.isArray(l.celulas) ? l.celulas : Array.isArray(l.valores) ? l.valores : Object.values(l)).map(txt);
+const celulas = (l, cols) => {
+  if (Array.isArray(l)) return l.map(txt);
+  const v = l.Value ?? l.value ?? l.valores ?? l.celulas ?? l.Celulas;
+  if (Array.isArray(v)) return v.map(txt);
+  if (v && typeof v === 'object') {
+    const ks = Object.keys(v);
+    return cols ? cols.map((c) => txt(v[c] ?? v[ks.find((x) => x.toLowerCase() === String(c).toLowerCase())])) : Object.values(v).map(txt);
+  }
+  return Object.values(l).map(txt);
+};
+const dataDe = (l, c, iData) => {
+  const t = (c[iData >= 0 ? iData : 0] || '') + ' ' + txt(l.Key ?? l.key);
+  let m = t.match(/(\d{2})\/(\d{2})\/(\d{4})/); if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+  m = t.match(/(\d{4})-(\d{2})-(\d{2})/); return m ? m[0] : null;
+};
 const hora = /^\d{1,3}:\d{2}$/;
 // Lê as linhas diárias e aponta dias com falta ou batida esquecida
 function ocorrencias(r) {
@@ -92,10 +106,9 @@ function ocorrencias(r) {
   const iFalta = cols.findIndex((c) => /^falta/i.test(c));
   const out = [];
   for (const l of linhas) {
-    const c = celulas(l);
-    const m = (c[iData >= 0 ? iData : 0] || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
-    if (!m) continue;
-    const data = `${m[3]}-${m[2]}-${m[1]}`;
+    const c = celulas(l, cols);
+    const data = dataDe(l, c, iData);
+    if (!data) continue;
     const bat = iBat.map((i) => c[i] || '');
     const marcadas = bat.filter((v) => hora.test(v)).length;
     const texto = bat.some((v) => v && !hora.test(v)); // justificativa, folga, feriado...
@@ -154,12 +167,12 @@ for (const [k, tipo] of fila) {
   const cols = (rj.colunas || rj.Colunas || []).map((x) => (typeof x === 'string' ? x : x.nome ?? x.titulo ?? x.descricao ?? x.cabecalho ?? ''));
   const iBT = cols.findIndex((x) => /^bsaldo$/i.test(x)); // saldo acumulado dia a dia: vale o da última linha (ontem)
   let saldo = '';
-  for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l)[iBT]; if (iBT >= 0 && /^[+-]?\d{1,3}:\d{2}$/.test(v || '')) saldo = v; }
+  for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l, cols)[iBT]; if (iBT >= 0 && /^[+-]?\d{1,3}:\d{2}$/.test(v || '')) saldo = v; }
   if (!globalThis.__dbg) { globalThis.__dbg = 1;
     const L = rj.linhas || rj.Linhas || [];
     const mask = (v) => String(v ?? '').replace(/\d/g, '9');
-    console.log(`diag: colunas=${cols.length}; linhas=${L.length}; indice BSaldo=${iBT}; linha0 é ${Array.isArray(L[0]) ? 'lista' : typeof L[0]}; células linha0=${L[0] ? celulas(L[0]).length : 0}; chaves linha0=${L[0] && !Array.isArray(L[0]) ? Object.keys(L[0]).slice(0, 12).join(',') : '-'}`);
-    console.log('diag: BSaldo (últimas 3, dígitos mascarados): ' + L.slice(-3).map((l) => JSON.stringify(mask(celulas(l)[iBT]))).join(' '));
+    console.log(`diag: colunas=${cols.length}; linhas=${L.length}; indice BSaldo=${iBT}; linha0 é ${Array.isArray(L[0]) ? 'lista' : typeof L[0]}; células linha0=${L[0] ? celulas(L[0], cols).length : 0}; chaves linha0=${L[0] && !Array.isArray(L[0]) ? Object.keys(L[0]).slice(0, 12).join(',') : '-'}; Value é ${Array.isArray(L[0]?.Value) ? 'lista' : typeof L[0]?.Value}; chaves de Value=${L[0]?.Value && typeof L[0].Value === 'object' && !Array.isArray(L[0].Value) ? Object.keys(L[0].Value).slice(0, 6).join(',') : '-'}; Key mascarada=${JSON.stringify(mask(L[0]?.Key))}`);
+    console.log('diag: BSaldo (últimas 3, dígitos mascarados): ' + L.slice(-3).map((l) => JSON.stringify(mask(celulas(l, cols)[iBT]))).join(' '));
   }
   const sel = [];
   if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
