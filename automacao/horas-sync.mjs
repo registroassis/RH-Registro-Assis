@@ -108,7 +108,7 @@ function ocorrencias(r) {
 
 const lista = db.collection('horas_publico').doc('lista');
 const antigos = new Map(((await lista.get()).data()?.itens || []).map((i) => [i.cod, i.v || 1]));
-const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false, nOc = 0, comSaldo = 0;
+const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false, nOc = 0, comSaldo = 0, esperado = 0, limite = false;
 for (const c of colabs) {
   const m = semZeros(c.matricula); const k = cod(m);
   itens.push({ cod: k, nome: c.nome, v: antigos.get(k) || 1 });
@@ -116,7 +116,15 @@ for (const c of colabs) {
   if (!f || (!f.cpf && !f.pis)) { sem++; continue; }
   const corpo = { dataInicial: iso(ini), dataFinal: iso(fim) };
   if (f.cpf) corpo.funcionarioCpf = f.cpf; else corpo.funcionarioPis = f.pis;
-  const r = await fetch(`${API}/Calcular`, { method: 'POST', headers: { ...H(banco), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  let r, tentativas = 0;
+  for (;;) {
+    r = await fetch(`${API}/Calcular`, { method: 'POST', headers: { ...H(banco), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+    if (r.status !== 429 || ++tentativas > 20 || esperado > 1500) break;
+    const seg = Math.min(Math.max(Number(r.headers.get('retry-after')) || 90, 30), 300); // limite da Secullum: 100 consultas/hora
+    if (tentativas === 1) console.log('limite de consultas da Secullum atingido; aguardando para continuar');
+    esperado += seg; await new Promise((res) => setTimeout(res, seg * 1000));
+  }
+  if (r.status === 429) { limite = true; break; }
   if (!r.ok) { erro++; console.log(`erro HTTP ${r.status} ao calcular um colaborador`); continue; }
   const rj = await r.json();
   const ps = pares(rj); const oc = ocorrencias(rj); nOc += oc.length;
@@ -137,6 +145,7 @@ for (const c of colabs) {
   ok++; if (saldo) comSaldo++;
   if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc, de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
 }
-if (!DRY) await lista.set({ itens, atualizadoEm: new Date().toISOString() });
+if (!DRY && !limite) await lista.set({ itens, atualizadoEm: new Date().toISOString() });
 console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok} (com saldo do banco de horas: ${comSaldo}); dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
-if (erro) process.exitCode = 1;
+if (limite) console.log('Parou no limite de consultas da Secullum; os saldos já gravados foram mantidos e o próximo ciclo continua.');
+if (erro) process.exitCode = 1; // limite de consultas não conta como erro
