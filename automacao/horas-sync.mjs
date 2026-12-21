@@ -100,7 +100,7 @@ function ocorrencias(r) {
     const marcadas = bat.filter((v) => hora.test(v)).length;
     const texto = bat.some((v) => v && !hora.test(v)); // justificativa, folga, feriado...
     const faltou = iFalta >= 0 && /[1-9]/.test(c[iFalta] || '');
-    if (faltou) out.push({ data, tipo: 'falta' });
+    if (faltou) out.push({ data, tipo: 'falta', valor: c[iFalta] });
     else if (!texto && marcadas % 2 === 1) out.push({ data, tipo: 'batida' });
   }
   return out;
@@ -123,11 +123,11 @@ for (const c of colabs) {
   if (!rotulosMostrados) { console.log('colunas retornadas pela Secullum: ' + ps.map(([a]) => a).join(' | ')); rotulosMostrados = true; }
   const val = (re) => { const x = ps.find(([a]) => re.test(String(a))); return x ? String(x[1] ?? '').trim() : ''; };
   const cols = (rj.colunas || rj.Colunas || []).map((x) => (typeof x === 'string' ? x : x.nome ?? x.titulo ?? x.descricao ?? x.cabecalho ?? ''));
-  const iBT = cols.findIndex((x) => /^btotal$/i.test(x));
+  const iBT = cols.findIndex((x) => /^bsaldo$/i.test(x)); // saldo acumulado dia a dia: vale o da última linha (ontem)
   let saldo = '';
-  for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l)[iBT]; if (iBT >= 0 && hora.test((v || '').replace(/^-/, ''))) saldo = v; }
+  for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l)[iBT]; if (iBT >= 0 && /^[+-]?\d{1,3}:\d{2}$/.test(v || '')) saldo = v; }
   const sel = [];
-  if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo });
+  if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
   if (val(/^bcred/i)) sel.push({ rotulo: 'Horas creditadas no período', valor: val(/^bcred/i) });
   if (val(/^bdeb/i)) sel.push({ rotulo: 'Horas debitadas no período', valor: val(/^bdeb/i) });
   ok++;
