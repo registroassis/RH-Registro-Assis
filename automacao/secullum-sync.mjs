@@ -134,7 +134,7 @@ for (const a of candidatos) {
   });
   const agora = new Date().toISOString();
   if (r.ok) { ok++; enviados[a.id] = { status: 'ok', em: agora }; }
-  else { erro++; enviados[a.id] = { status: 'erro', http: r.status, em: agora }; }
+  else { erro++; const corpoErro = (await r.text().catch(() => '')).replace(/\d/g, '9').replace(/[A-Za-zÀ-ú]{4,}\s+[A-Za-zÀ-ú]{2,}\s+[A-Za-zÀ-ú]{3,}/g, '…').slice(0, 300); console.log(`erro HTTP ${r.status} ao enviar atestado: ${corpoErro}`); enviados[a.id] = { status: 'erro', http: r.status, em: agora }; }
 }
 if (!DRY && candidatos.length) await marcRef.set({ enviados }, { merge: true });
 
