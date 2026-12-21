@@ -128,8 +128,6 @@ for (const c of colabs) {
   for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l)[iBT]; if (iBT >= 0 && /^[+-]?\d{1,3}:\d{2}$/.test(v || '')) saldo = v; }
   const sel = [];
   if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
-  if (val(/^bcred/i)) sel.push({ rotulo: 'Horas creditadas no período', valor: val(/^bcred/i) });
-  if (val(/^bdeb/i)) { const d = val(/^bdeb/i).replace(/^[-+]/, ''); sel.push({ rotulo: 'Horas debitadas no período', valor: /[1-9]/.test(d) ? '-' + d : d }); }
   ok++;
   if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc, de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
 }
