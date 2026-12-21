@@ -1,0 +1,109 @@
+// Sincroniza atestados do RH (Firestore) -> Secullum Ponto Web (afastamentos).
+// - Nunca envia CID, médico, CRM nem anexos.
+// - Só envia atestados lançados NO RH a partir de SYNC_DESDE (nunca o histórico).
+// - Não reenvia o que já foi enviado (marcação em rhu_integracao/secullum_atestados).
+// - Logs públicos: só contagens, nunca nomes, CPFs, datas ou matrículas.
+import admin from 'firebase-admin';
+
+const DRY = (process.env.DRY_RUN || 'true') !== 'false';
+const DESDE = process.env.SYNC_DESDE || new Date().toISOString().slice(0, 10);
+const JUSTIFICATIVA = process.env.SECULLUM_JUSTIFICATIVA || 'AT. MED';
+const AUTH = 'https://autenticador.secullum.com.br';
+const API = 'https://pontowebintegracaoexterna.secullum.com.br/IntegracaoExterna';
+
+function falha(msg) { console.error('ERRO: ' + msg); process.exit(1); }
+const need = (k) => process.env[k] || falha(`segredo ausente: ${k}`);
+
+const chave = JSON.parse(need('FIREBASE_CHAVE'));
+admin.initializeApp({ credential: admin.credential.cert(chave) });
+const db = admin.firestore();
+
+const semZeros = (v) => String(v ?? '').trim().replace(/^0+/, '');
+const soDigitos = (v) => String(v ?? '').replace(/\D/g, '');
+
+async function lerItens(nome) {
+  const s = await db.collection('rhu').doc(nome).get();
+  return s.exists ? (s.data().itens || []) : [];
+}
+
+async function token() {
+  const r = await fetch(`${AUTH}/Token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+    body: new URLSearchParams({
+      grant_type: 'password', username: need('SECULLUM_EMAIL'),
+      password: need('SECULLUM_SENHA'), client_id: '3',
+    }),
+  });
+  if (!r.ok) falha(`login na Secullum recusado (HTTP ${r.status})`);
+  const j = await r.json();
+  if (!j.access_token) falha('login na Secullum sem token');
+  return j.access_token;
+}
+
+async function http(url, tk, banco, opt = {}) {
+  const h = { Accept: 'application/json', Authorization: `Bearer ${tk}`, ...(opt.headers || {}) };
+  if (banco) h.secullumidbancoselecionado = String(banco);
+  return fetch(url, { ...opt, headers: h });
+}
+
+const tk = await token();
+const rb = await http(`${AUTH}/ContasSecullumExterno/ListarBancos`, tk);
+if (!rb.ok) falha(`listar bancos falhou (HTTP ${rb.status})`);
+const bancos = await rb.json();
+if (!Array.isArray(bancos) || !bancos.length) falha('nenhum banco Secullum disponível');
+const banco = process.env.SECULLUM_BANCO_ID || bancos[0].id;
+console.log(`bancos disponíveis: ${bancos.length}`);
+
+// Justificativa existe?
+const rj = await http(`${API}/Justificativas`, tk, banco);
+const justs = rj.ok ? await rj.json() : [];
+const nomeJust = (j) => String(j.nomeAbreviado ?? j.descricao ?? j.nome ?? '').trim();
+const existeJust = Array.isArray(justs) && justs.some((j) => nomeJust(j) === JUSTIFICATIVA);
+console.log(`justificativa "${JUSTIFICATIVA}" encontrada na Secullum: ${existeJust ? 'sim' : 'NÃO'}`);
+if (!existeJust) falha('justificativa não encontrada; ajuste SECULLUM_JUSTIFICATIVA');
+
+// Funcionários da Secullum: numeroFolha -> { cpf, pis }
+const rf = await http(`${API}/Funcionarios`, tk, banco);
+if (!rf.ok) falha(`listar funcionários falhou (HTTP ${rf.status})`);
+const funcs = await rf.json();
+if (!Array.isArray(funcs)) falha('resposta de funcionários inesperada');
+const porFolha = new Map();
+for (const f of funcs) {
+  const k = semZeros(f.numeroFolha ?? f.numeroFolhaPagamento ?? f.matricula);
+  if (k) porFolha.set(k, { cpf: soDigitos(f.cpf), pis: soDigitos(f.numeroPis ?? f.pis) });
+}
+console.log(`funcionários na Secullum: ${funcs.length}; com número de folha: ${porFolha.size}`);
+
+const [atestados, colabs] = await Promise.all([lerItens('atestados'), lerItens('colaboradores')]);
+const matPorColab = new Map(colabs.map((c) => [c.id, semZeros(c.matricula)]));
+
+const marcRef = db.collection('rhu_integracao').doc('secullum_atestados');
+const marc = (await marcRef.get()).data() || {};
+const enviados = marc.enviados || {};
+
+const candidatos = atestados.filter((a) =>
+  a && a.id && a.dataInicial && a.dataFinal &&
+  a.lancadoPor !== 'Importação Cartão Ponto' &&
+  String(a.lancadoEm || '').slice(0, 10) >= DESDE &&
+  !(enviados[a.id] && enviados[a.id].status === 'ok'));
+console.log(`atestados no RH: ${atestados.length}; novos a enviar (desde ${DESDE}): ${candidatos.length}`);
+
+let ok = 0, semFuncionario = 0, erro = 0;
+for (const a of candidatos) {
+  const f = porFolha.get(matPorColab.get(a.colaboradorId) || '');
+  if (!f || (!f.cpf && !f.pis)) { semFuncionario++; continue; }
+  const corpo = { inicio: a.dataInicial, fim: a.dataFinal, motivo: 'Atestado médico', justificativaNome: JUSTIFICATIVA };
+  if (f.cpf) corpo.cpf = f.cpf; else corpo.numeroPis = f.pis;
+  if (DRY) { ok++; continue; }
+  const r = await http(`${API}/FuncionariosAfastamentos`, tk, banco, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+  });
+  const agora = new Date().toISOString();
+  if (r.ok) { ok++; enviados[a.id] = { status: 'ok', em: agora }; }
+  else { erro++; enviados[a.id] = { status: 'erro', http: r.status, em: agora }; }
+}
+if (!DRY && candidatos.length) await marcRef.set({ enviados }, { merge: true });
+
+console.log(`${DRY ? 'TESTE (nada foi enviado). ' : ''}prontos/enviados: ${ok}; sem funcionário correspondente: ${semFuncionario}; com erro: ${erro}`);
+if (erro) process.exitCode = 1;

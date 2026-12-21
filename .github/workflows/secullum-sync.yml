@@ -1,0 +1,34 @@
+name: Sincronizar atestados com a Secullum
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: secullum-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Instalar dependências
+        working-directory: automacao
+        run: npm install --no-audit --no-fund
+      - name: Sincronizar
+        working-directory: automacao
+        env:
+          FIREBASE_CHAVE: ${{ secrets.FIREBASE_CHAVE }}
+          SECULLUM_EMAIL: ${{ secrets.SECULLUM_EMAIL }}
+          SECULLUM_SENHA: ${{ secrets.SECULLUM_SENHA }}
+          # Modo de teste enquanto a variável DRY_RUN não for "false" (Settings > Variables).
+          DRY_RUN: ${{ vars.DRY_RUN || 'true' }}
+          SYNC_DESDE: ${{ vars.SYNC_DESDE }}
+          SECULLUM_JUSTIFICATIVA: ${{ vars.SECULLUM_JUSTIFICATIVA }}
+        run: node secullum-sync.mjs
