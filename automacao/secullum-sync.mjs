@@ -18,6 +18,7 @@ const chave = JSON.parse(need('FIREBASE_CHAVE'));
 admin.initializeApp({ credential: admin.credential.cert(chave) });
 const db = admin.firestore();
 
+const g = (o, ...ns) => { for (const n of ns) { const k = Object.keys(o || {}).find((x) => x.toLowerCase() === n.toLowerCase()); if (k && o[k] != null && String(o[k]).trim() !== '') return o[k]; } return undefined; };
 const semZeros = (v) => String(v ?? '').trim().replace(/^0+/, '');
 const soDigitos = (v) => String(v ?? '').replace(/\D/g, '');
 
@@ -58,8 +59,8 @@ console.log(`bancos disponíveis: ${bancos.length}`);
 // Justificativa existe?
 const rj = await http(`${API}/Justificativas`, tk, banco);
 const justs = rj.ok ? await rj.json() : [];
-console.log('justificativas: ' + (Array.isArray(justs) ? justs.length : 0) + '; campos: ' + (justs[0] ? Object.keys(justs[0]).join(', ') : '-') + '; nomes: ' + (Array.isArray(justs) ? justs.map((j) => JSON.stringify(j.nomeAbreviado ?? j.nomeCurto ?? j.descricao ?? j.nome ?? '')).join(' ') : ''));
-const nomeJust = (j) => String(j.nomeAbreviado ?? j.descricao ?? j.nome ?? '').trim();
+console.log('justificativas: ' + (Array.isArray(justs) ? justs.length : 0) + '; campos: ' + (justs[0] ? Object.keys(justs[0]).join(', ') : '-') + '; nomes: ' + (Array.isArray(justs) ? justs.map((j) => JSON.stringify(g(j, 'nomeAbreviado', 'nomeCurto', 'descricao', 'nome') ?? '')).join(' ') : ''));
+const nomeJust = (j) => String(g(j, 'nomeAbreviado', 'nomeCompleto', 'nome') ?? '').trim();
 const existeJust = Array.isArray(justs) && justs.some((j) => nomeJust(j) === JUSTIFICATIVA);
 console.log(`justificativa "${JUSTIFICATIVA}" encontrada na Secullum: ${existeJust ? 'sim' : 'NÃO'}`);
 if (!existeJust) falha('justificativa não encontrada; ajuste SECULLUM_JUSTIFICATIVA');
@@ -73,16 +74,16 @@ if (!Array.isArray(funcs)) falha('resposta de funcionários inesperada');
 // diagnóstico (sem dados pessoais): formato dos campos
 {
   const k = funcs[0] ? Object.keys(funcs[0]) : [];
-  const cont = (n) => funcs.filter((f) => String(f[n] ?? '').trim()).length;
+  const cont = (n) => funcs.filter((f) => g(f, n) !== undefined).length;
   console.log('campos do funcionário: ' + k.join(', '));
-  console.log('preenchidos -> ' + ['numeroFolha','numeroFolhaPagamento','matricula','cpf','numeroPis','pis'].filter((n) => k.includes(n)).map((n) => `${n}: ${cont(n)}/${funcs.length}`).join(' | '));
-  const tam = new Set(funcs.map((f) => String(f.numeroFolha ?? f.matricula ?? '').trim().length));
+  console.log('preenchidos -> ' + ['numeroFolha','cpf','numeroPis','demissao'].map((n) => `${n}: ${cont(n)}/${funcs.length}`).join(' | '));
+  const tam = new Set(funcs.map((f) => String(g(f, 'numeroFolha') ?? '').trim().length));
   console.log('tamanhos do número de folha: ' + [...tam].sort().join(','));
 }
 const porFolha = new Map();
 for (const f of funcs) {
-  const k = semZeros(f.numeroFolha ?? f.numeroFolhaPagamento ?? f.matricula);
-  if (k) porFolha.set(k, { cpf: soDigitos(f.cpf), pis: soDigitos(f.numeroPis ?? f.pis) });
+  const k = semZeros(g(f, 'numeroFolha', 'matricula'));
+  if (k && !g(f, 'demissao')) porFolha.set(k, { cpf: soDigitos(g(f, 'cpf')), pis: soDigitos(g(f, 'numeroPis', 'pis')) });
 }
 console.log(`funcionários na Secullum: ${funcs.length}; com número de folha: ${porFolha.size}`);
 

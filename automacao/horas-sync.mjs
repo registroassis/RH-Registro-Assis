@@ -12,6 +12,7 @@ const need = (k) => process.env[k] || falha(`segredo ausente: ${k}`);
 
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(need('FIREBASE_CHAVE'))) });
 const db = admin.firestore();
+const g = (o, ...ns) => { for (const n of ns) { const k = Object.keys(o || {}).find((x) => x.toLowerCase() === n.toLowerCase()); if (k && o[k] != null && String(o[k]).trim() !== '') return o[k]; } return undefined; };
 const semZeros = (v) => String(v ?? '').trim().replace(/^0+/, '');
 const dig = (v) => String(v ?? '').replace(/\D/g, '');
 const cod = (m) => createHash('sha256').update('horas|' + m).digest('hex').slice(0, 8);
@@ -34,14 +35,14 @@ const funcs = await rf.json();
 // diagnóstico (sem dados pessoais): formato dos campos
 {
   const k = funcs[0] ? Object.keys(funcs[0]) : [];
-  const cont = (n) => funcs.filter((f) => String(f[n] ?? '').trim()).length;
+  const cont = (n) => funcs.filter((f) => g(f, n) !== undefined).length;
   console.log('campos do funcionário: ' + k.join(', '));
-  console.log('preenchidos -> ' + ['numeroFolha','numeroFolhaPagamento','matricula','cpf','numeroPis','pis'].filter((n) => k.includes(n)).map((n) => `${n}: ${cont(n)}/${funcs.length}`).join(' | '));
-  const tam = new Set(funcs.map((f) => String(f.numeroFolha ?? f.matricula ?? '').trim().length));
+  console.log('preenchidos -> ' + ['numeroFolha','cpf','numeroPis','demissao'].map((n) => `${n}: ${cont(n)}/${funcs.length}`).join(' | '));
+  const tam = new Set(funcs.map((f) => String(g(f, 'numeroFolha') ?? '').trim().length));
   console.log('tamanhos do número de folha: ' + [...tam].sort().join(','));
 }
 const porFolha = new Map();
-for (const f of funcs) { const k = semZeros(f.numeroFolha ?? f.numeroFolhaPagamento ?? f.matricula); if (k) porFolha.set(k, { cpf: dig(f.cpf), pis: dig(f.numeroPis ?? f.pis) }); }
+for (const f of funcs) { const k = semZeros(g(f, 'numeroFolha', 'matricula')); if (k && !g(f, 'demissao')) porFolha.set(k, { cpf: dig(g(f, 'cpf')), pis: dig(g(f, 'numeroPis', 'pis')) }); }
 
 const colabs = ((await db.collection('rhu').doc('colaboradores').get()).data()?.itens || [])
   .filter((c) => c.status === 'Ativo' && semZeros(c.matricula));
