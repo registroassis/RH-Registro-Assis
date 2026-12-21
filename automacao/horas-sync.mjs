@@ -42,7 +42,9 @@ const hoje = new Date(); const iso = (d) => d.toISOString().slice(0, 10);
 let ini = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), 26));
 if (hoje.getUTCDate() < 26) ini = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - 1, 26));
 let fim = new Date(Date.UTC(ini.getUTCFullYear(), ini.getUTCMonth() + 1, 25));
-if (fim > hoje) fim = hoje;
+const ontem = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate() - 1)); // sempre até o dia anterior
+if (fim > ontem) fim = ontem;
+if (fim < ini) fim = ini;
 
 function pares(r) {
   const cols = (r.colunas || r.Colunas || []).map((c) => (typeof c === 'string' ? c : c.nome ?? c.titulo ?? c.descricao ?? c.cabecalho ?? ''));
@@ -53,9 +55,35 @@ function pares(r) {
   return [];
 }
 
+const txt = (c) => (c == null ? '' : typeof c === 'object' ? String(c.valor ?? c.texto ?? c.text ?? c.value ?? '') : String(c)).trim();
+const celulas = (l) => (Array.isArray(l) ? l : Array.isArray(l.celulas) ? l.celulas : Array.isArray(l.valores) ? l.valores : Object.values(l)).map(txt);
+const hora = /^\d{1,3}:\d{2}$/;
+// Lê as linhas diárias e aponta dias com falta ou batida esquecida
+function ocorrencias(r) {
+  const cols = (r.colunas || r.Colunas || []).map((c) => (typeof c === 'string' ? c : c.nome ?? c.titulo ?? c.descricao ?? c.cabecalho ?? ''));
+  const linhas = r.linhas || r.Linhas || [];
+  const iData = cols.findIndex((c) => /^data/i.test(c));
+  const iBat = cols.map((c, i) => (/entrada|sa[ií]da/i.test(c) ? i : -1)).filter((i) => i >= 0);
+  const iFalta = cols.findIndex((c) => /^falta/i.test(c));
+  const out = [];
+  for (const l of linhas) {
+    const c = celulas(l);
+    const m = (c[iData >= 0 ? iData : 0] || '').match(/(\d{2})\/(\d{2})\/(\d{4})/);
+    if (!m) continue;
+    const data = `${m[3]}-${m[2]}-${m[1]}`;
+    const bat = iBat.map((i) => c[i] || '');
+    const marcadas = bat.filter((v) => hora.test(v)).length;
+    const texto = bat.some((v) => v && !hora.test(v)); // justificativa, folga, feriado...
+    const faltou = iFalta >= 0 && /[1-9]/.test(c[iFalta] || '');
+    if (faltou) out.push({ data, tipo: 'falta' });
+    else if (!texto && marcadas % 2 === 1) out.push({ data, tipo: 'batida' });
+  }
+  return out;
+}
+
 const lista = db.collection('horas_publico').doc('lista');
 const antigos = new Map(((await lista.get()).data()?.itens || []).map((i) => [i.cod, i.v || 1]));
-const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false;
+const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false, nOc = 0;
 for (const c of colabs) {
   const m = semZeros(c.matricula); const k = cod(m);
   itens.push({ cod: k, nome: c.nome, v: antigos.get(k) || 1 });
@@ -63,14 +91,15 @@ for (const c of colabs) {
   if (!f || (!f.cpf && !f.pis)) { sem++; continue; }
   const corpo = { dataInicial: iso(ini), dataFinal: iso(fim) };
   if (f.cpf) corpo.funcionarioCpf = f.cpf; else corpo.funcionarioPis = f.pis;
-  const r = await fetch(`${API}/Calcular/SomenteTotais`, { method: 'POST', headers: { ...H(banco), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  const r = await fetch(`${API}/Calcular`, { method: 'POST', headers: { ...H(banco), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
   if (!r.ok) { erro++; continue; }
-  const ps = pares(await r.json());
+  const rj = await r.json();
+  const ps = pares(rj); const oc = ocorrencias(rj); nOc += oc.length;
   if (!rotulosMostrados) { console.log('colunas retornadas pela Secullum: ' + ps.map(([a]) => a).join(' | ')); rotulosMostrados = true; }
   const sel = ps.filter(([a]) => COLUNA.test(String(a))).map(([a, v]) => ({ rotulo: String(a), valor: String(v ?? '') }));
   ok++;
-  if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
+  if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc, de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
 }
 if (!DRY) await lista.set({ itens, atualizadoEm: new Date().toISOString() });
-console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
+console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok}; dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
 if (erro) process.exitCode = 1;
