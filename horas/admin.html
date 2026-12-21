@@ -5,46 +5,75 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Liberar cadastros · Banco de horas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#152A50;--brass:#D3A521;--bg:#F5F5F4;--text:#1D2433;--muted:#5E6779;--line:#D5D8E0;--ok:#1E7F57;--bad:#B3261E}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.4 system-ui,sans-serif;padding:16px}
-.w{max-width:640px;margin:0 auto}header{border-bottom:3px solid var(--brass);padding:8px 0 12px;margin-bottom:14px}
-h1{font-size:19px;color:var(--ink);margin:0}.sub{color:var(--muted);font-size:13px;margin:2px 0 0}
-input{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin:4px 0 8px}
-button{font:inherit;font-weight:600;padding:8px 12px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer}
-button.sec{background:#fff;color:var(--ink)}
-table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:10px}
-td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}td.r{text-align:right;white-space:nowrap}
-.ok{color:var(--ok);font-weight:600}.no{color:var(--muted)}.err{color:var(--bad);margin:8px 0;min-height:1em}
+:root{--ink:#152A50;--ink-70:#3d4a68;--ink-40:#8891a5;--paper:#F5F5F4;--paper-2:#ECECEA;--brass:#D3A521;--brass-dark:#A97E12;--brass-light:#F3E4B4;
+--danger:#B23A2E;--danger-bg:#F6E4E1;--success:#3F6E52;--success-bg:#E2ECE4;--warning:#C77E2A;--warning-bg:#F8E9D6;--line:#DADAD7;--white:#fff;
+--shadow:0 2px 10px rgba(21,42,80,.06),0 1px 2px rgba(21,42,80,.05);--radius:5px}
+*{box-sizing:border-box}html,body{margin:0}
+body{font-family:Inter,sans-serif;background:var(--paper);color:var(--ink);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;min-height:100vh}
+body.login{background:linear-gradient(160deg,var(--ink) 0%,#223357 60%,var(--ink) 100%)}
+h1,h2,h3{font-family:Poppins,sans-serif;font-weight:600;color:var(--ink);margin:0}
+::selection{background:var(--brass-light)}
+.wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.box{width:100%;max-width:400px;background:var(--white);border-radius:6px;padding:34px 32px;box-shadow:0 30px 70px rgba(0,0,0,.35)}
+.head{text-align:center;margin-bottom:22px}.head h1{font-size:17px;margin-top:8px}.head p{margin:2px 0 0;font-size:12px;color:var(--ink-40)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 20px;background:var(--white);border-bottom:1px solid var(--line);box-shadow:0 1px 0 rgba(27,42,74,.02)}
+.top .t{display:flex;align-items:center;gap:10px}.top h2{font-size:16px}.top small{display:block;color:var(--ink-40);font-size:11px;text-transform:uppercase;letter-spacing:.8px}
+.main{max-width:560px;margin:0 auto;padding:22px 16px 40px}
+label{display:block;font-size:12px;font-weight:600;color:var(--ink-70);margin:13px 0 5px}
+input,select{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:var(--radius);font:inherit;font-size:14px;background:var(--white);color:var(--ink);transition:border-color .12s,box-shadow .12s}
+input:hover,select:hover{border-color:var(--ink-40)}
+input:focus,select:focus{outline:none;border-color:var(--brass);box-shadow:0 0 0 3px var(--brass-light)}
+button{font-family:inherit}button:focus-visible,a:focus-visible{outline:2px solid var(--brass);outline-offset:1px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border-radius:var(--radius);border:1px solid var(--line);background:var(--white);color:var(--ink);font-size:13px;font-weight:500;cursor:pointer;transition:all .14s}
+.btn:hover{border-color:var(--ink-40);background:var(--paper)}
+.btn.pri{background:var(--ink);color:#fff;border-color:var(--ink);box-shadow:0 1px 3px rgba(27,42,74,.25)}.btn.pri:hover{background:#28395e}
+.btn.block{width:100%;margin-top:18px;padding:11px 14px;font-size:14px}.btn.sm{padding:5px 10px;font-size:12px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.link{background:none;border:0;color:var(--ink-70);text-decoration:underline;cursor:pointer;font-size:13px;margin-top:14px;display:block;width:100%;text-align:center}
+.err{color:var(--danger);font-size:13px;margin-top:10px;min-height:1em}.hint{color:var(--ink-40);font-size:12px;margin-top:10px}
+.card{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 20px;margin-bottom:14px}
+.big{background:var(--white);border:1px solid var(--line);border-left:4px solid var(--brass);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 20px;margin-bottom:12px}
+.big .l{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--ink-40);font-weight:600}
+.big .v{font:700 34px/1.2 Poppins,sans-serif;color:var(--ink);margin-top:2px}.neg{color:var(--danger)!important}
+.alert{background:var(--warning-bg);border:1px solid #e8cfa6;border-radius:var(--radius);padding:14px 18px;margin-bottom:14px}
+.alert b{font-family:Poppins,sans-serif;color:var(--warning)}.alert ul{margin:8px 0 6px;padding-left:18px}
+.okmsg{background:var(--success-bg);color:var(--success);border-radius:var(--radius);padding:10px 14px;margin-bottom:14px;font-size:13px;font-weight:500}
+table{width:100%;border-collapse:collapse;background:var(--white);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13px}td.r{text-align:right;white-space:nowrap}
+.ok{color:var(--success);font-weight:600}.no{color:var(--ink-40)}
 </style>
 </head>
-<body><div class="w">
-<header><h1>Liberar cadastros do banco de horas</h1><p class="sub">Se alguém escolheu o nome errado ou esqueceu a senha, libere o cadastro: a pessoa certa entra em “É o meu primeiro acesso” e cria outra senha.</p></header>
-<div id="app"></div></div>
+<body class="login">
+<div id="app"></div>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js';
 import { getFirestore, doc, getDoc, getDocs, collection, runTransaction } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js';
 const app = initializeApp({ apiKey:"AIzaSyDmYAjYeGQ8l2wfkzD76HdY5UaHQWO7KZQ", authDomain:"rh---registro-assis.firebaseapp.com", projectId:"rh---registro-assis", appId:"1:843775357323:web:911d17158b2dac72883f8e" });
 const db = getFirestore(app), auth = getAuth(app), A = document.getElementById('app');
+const LOGO = `<svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="19" cy="18" r="14" fill="url(#lg)"/><path d="M5 26a17 17 0 0 0 29 2" stroke="#D3A521" stroke-width="3" stroke-linecap="round" fill="none"/><defs><linearGradient id="lg" x1="6" y1="5" x2="33" y2="31" gradientUnits="userSpaceOnUse"><stop stop-color="#4FA8D8"/><stop offset="1" stop-color="#1B4F91"/></linearGradient></defs></svg>`, LOGOS = `<svg width="30" height="30" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="19" cy="18" r="14" fill="url(#lg2)"/><path d="M5 26a17 17 0 0 0 29 2" stroke="#D3A521" stroke-width="3" stroke-linecap="round" fill="none"/><defs><linearGradient id="lg2" x1="6" y1="5" x2="33" y2="31" gradientUnits="userSpaceOnUse"><stop stop-color="#4FA8D8"/><stop offset="1" stop-color="#1B4F91"/></linearGradient></defs></svg>`;
+const box = (inner) => { document.body.className = 'login'; A.innerHTML = `<div class="wrap"><div class="box"><div class="head">${LOGO}<h1>Liberar cadastros</h1><p>Banco de horas · Registro de Imóveis de Assis</p></div>${inner}</div></div>`; };
+const pagina = (inner) => { document.body.className = ''; A.innerHTML = `<div class="top"><div class="t">${LOGOS}<div><small>Banco de horas</small><h2>Liberar cadastros</h2></div></div><button class="btn sm" id="out">Sair</button></div><div class="main">${inner}</div>`; document.getElementById('out').onclick = () => signOut(auth); };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 function login(m = '') {
-  A.innerHTML = `<label>E-mail</label><input id="em" type="email" autocomplete="username"><label>Senha</label><input id="pw" type="password" autocomplete="current-password"><button id="go">Entrar</button><div class="err">${esc(m)}</div>`;
+  box(`<label>E-mail</label><input id="em" type="email" autocomplete="username"><label>Senha</label><input id="pw" type="password" autocomplete="current-password"><button class="btn pri block" id="go">Entrar</button><div class="err">${esc(m)}</div>`);
   document.getElementById('go').onclick = async () => {
     try { await signInWithEmailAndPassword(auth, document.getElementById('em').value.trim(), document.getElementById('pw').value); }
     catch { login('E-mail ou senha incorretos.'); }
   };
 }
 async function painel() {
-  A.innerHTML = '<p>Carregando…</p>';
+  pagina('<p class="hint">Carregando…</p>');
   let itens, vinc;
   try {
     itens = ((await getDoc(doc(db, 'horas_publico', 'lista'))).data() || {}).itens || [];
     vinc = new Set((await getDocs(collection(db, 'horas_vinculos'))).docs.map((d) => d.id));
-  } catch { A.innerHTML = '<p class="err">Sem permissão para esta tela.</p><button class="sec" id="out">Sair</button>'; document.getElementById('out').onclick = () => signOut(auth); return; }
+  } catch { pagina('<p class="err">Sem permissão para esta tela.</p>'); return; }
   itens.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
-  A.innerHTML = `<input id="q" placeholder="Buscar nome…"><table id="t">${itens.map((i) => `<tr data-n="${esc(i.nome.toLowerCase())}"><td>${esc(i.nome)}</td><td>${vinc.has(i.cod) ? '<span class="ok">Cadastrado</span>' : '<span class="no">Não cadastrado</span>'}</td><td class="r">${vinc.has(i.cod) ? `<button data-c="${i.cod}" data-nome="${esc(i.nome)}">Liberar cadastro</button>` : ''}</td></tr>`).join('')}</table><p><button class="sec" id="out">Sair</button></p><div class="err" id="er"></div>`;
-  document.getElementById('out').onclick = () => signOut(auth);
+  pagina(`<p class="hint" style="margin:0 0 12px">Se alguém escolheu o nome errado ou esqueceu a senha, libere o cadastro: a pessoa certa entra em “É o meu primeiro acesso” e cria outra senha.</p><input id="q" placeholder="Buscar nome…" style="margin-bottom:12px"><table id="t">${itens.map((i) => `<tr data-n="${esc(i.nome.toLowerCase())}"><td>${esc(i.nome)}</td><td>${vinc.has(i.cod) ? '<span class="ok">Cadastrado</span>' : '<span class="no">Não cadastrado</span>'}</td><td class="r">${vinc.has(i.cod) ? `<button class="btn sm" data-c="${i.cod}" data-nome="${esc(i.nome)}">Liberar cadastro</button>` : ''}</td></tr>`).join('')}</table><div class="err" id="er"></div>`);
   document.getElementById('q').oninput = (e) => document.querySelectorAll('#t tr').forEach((r) => { r.style.display = r.dataset.n.includes(e.target.value.toLowerCase()) ? '' : 'none'; });
   document.querySelectorAll('button[data-c]').forEach((b) => b.onclick = async () => {
     if (!confirm(`Liberar o cadastro de ${b.dataset.nome}? A senha atual deixa de valer e a pessoa cria outra.`)) return;
