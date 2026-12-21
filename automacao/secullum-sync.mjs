@@ -127,7 +127,7 @@ for (const a of candidatos) {
   const cb = colabPorId.get(a.colaboradorId); const f = cb ? acharFunc(cb, porFolha, porNome, porPN) : null;
   if (!f || (!f.cpf && !f.pis)) { semFuncionario++; continue; }
   const corpo = { dataInclusao: new Date().toISOString().slice(0, 10), inicio: a.dataInicial, fim: a.dataFinal, motivo: 'Atestado médico', justificativaNome: JUSTIFICATIVA };
-  if (f.cpf) corpo.cpf = f.cpf; else corpo.numeroPis = f.pis;
+  if (f.cpf) corpo.cpf = f.cpf; if (f.pis) corpo.numeroPis = f.pis;
   if (DRY) { ok++; continue; }
   const r = await http(`${API}/FuncionariosAfastamentos`, tk, banco, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
