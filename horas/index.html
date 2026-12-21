@@ -115,7 +115,7 @@ async function telaSaldo(u) {
   } catch { $('#sd').textContent = 'Não foi possível carregar. Tente de novo.'; }
 }
 try { await carregarLista(); } catch {}
-onAuthStateChanged(auth, (u) => (u ? telaSaldo(u) : telaLogin()));
+onAuthStateChanged(auth, (u) => (u && /@horas\.registroassis\.local$/.test(u.email || '') ? telaSaldo(u) : telaLogin()));
 </script>
 </body>
 </html>
