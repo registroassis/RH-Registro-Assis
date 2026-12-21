@@ -4790,6 +4790,18 @@ function mostrarTelaLogin(erro){
         ${erro? `<div class="small" style="color:var(--danger);margin-bottom:10px;">${esc(erro)}</div>` : ''}
         <button class="btn btn-primary" style="width:100%;margin-top:10px;" onclick="fazerLogin()">Entrar</button>
       </form>
+      <div style="margin-top:20px;padding:14px 16px;border:1px solid var(--line);border-left:4px solid var(--brass);border-radius:5px;background:var(--paper);">
+        <div style="font-family:'Poppins',sans-serif;font-weight:600;font-size:13px;color:var(--ink);">Colaborador? Consulte seu banco de horas</div>
+        <div style="font-size:12px;color:var(--ink-70);margin:4px 0 8px;">Acesse <a href="horas/" style="font-weight:600;">Meu banco de horas</a> e veja seu saldo até ontem e se esqueceu de bater o ponto.</div>
+        <div style="font-size:12px;color:var(--ink-70);"><b>No primeiro acesso:</b>
+          <ol style="margin:4px 0 0;padding-left:18px;">
+            <li>Abra o link e toque em <b>“É o meu primeiro acesso”</b>.</li>
+            <li>Escolha o <b>seu nome</b> na lista.</li>
+            <li>Crie uma senha (mínimo 6 caracteres), repita e toque em <b>Criar meu acesso</b>.</li>
+          </ol>
+          <div style="margin-top:6px;">Nas próximas vezes: escolha o nome e digite a senha. Escolheu o nome errado ou esqueceu a senha? Fale com o RH.</div>
+        </div>
+      </div>
     </div>
   </div>`;
 }
