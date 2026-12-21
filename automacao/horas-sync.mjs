@@ -4,7 +4,6 @@ import admin from 'firebase-admin';
 import { createHash } from 'node:crypto';
 
 const DRY = (process.env.DRY_RUN || 'true') !== 'false';
-const COLUNA = new RegExp(process.env.HORAS_COLUNA || 'banco|saldo', 'i');
 const AUTH = 'https://autenticador.secullum.com.br';
 const API = 'https://pontowebintegracaoexterna.secullum.com.br/IntegracaoExterna';
 const falha = (m) => { console.error('ERRO: ' + m); process.exit(1); };
@@ -15,6 +14,12 @@ const db = admin.firestore();
 const g = (o, ...ns) => { for (const n of ns) { const k = Object.keys(o || {}).find((x) => x.toLowerCase() === n.toLowerCase()); if (k && o[k] != null && String(o[k]).trim() !== '') return o[k]; } return undefined; };
 const semZeros = (v) => String(v ?? '').trim().replace(/^0+/, '');
 const dig = (v) => String(v ?? '').replace(/\D/g, '');
+const nn = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+const pn = (v) => { const t = nn(v).split(' '); return t.length > 1 ? t[0] + ' ' + t[t.length - 1] : t[0]; };
+// acha o funcionário na Secullum: 1) matrícula = número de folha; 2) nome completo; 3) primeiro + último nome (se único)
+function acharFunc(c, porFolha, porNome, porPN) {
+  return porFolha.get(semZeros(c.matricula)) || porNome.get(nn(c.nome)) || (porPN.get(pn(c.nome)) || []).filter(Boolean).length === 1 && porPN.get(pn(c.nome))[0] || null;
+}
 const cod = (m) => createHash('sha256').update('horas|' + m).digest('hex').slice(0, 8);
 
 const tr = await fetch(`${AUTH}/Token`, { method: 'POST',
@@ -43,6 +48,15 @@ const funcs = await rf.json();
 }
 const porFolha = new Map();
 for (const f of funcs) { const k = semZeros(g(f, 'numeroFolha', 'matricula')); if (k && !g(f, 'demissao')) porFolha.set(k, { cpf: dig(g(f, 'cpf')), pis: dig(g(f, 'numeroPis', 'pis')) }); }
+
+
+const porNome = new Map(), porPN = new Map();
+for (const f of funcs) {
+  if (g(f, 'demissao')) continue;
+  const reg = { cpf: dig(g(f, 'cpf')), pis: dig(g(f, 'numeroPis', 'pis')) };
+  porNome.set(nn(g(f, 'nome')), reg);
+  porPN.set(pn(g(f, 'nome')), [...(porPN.get(pn(g(f, 'nome'))) || []), reg]);
+}
 
 const colabs = ((await db.collection('rhu').doc('colaboradores').get()).data()?.itens || [])
   .filter((c) => c.status === 'Ativo' && semZeros(c.matricula));
@@ -98,7 +112,7 @@ const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false, nOc =
 for (const c of colabs) {
   const m = semZeros(c.matricula); const k = cod(m);
   itens.push({ cod: k, nome: c.nome, v: antigos.get(k) || 1 });
-  const f = porFolha.get(m);
+  const f = acharFunc(c, porFolha, porNome, porPN);
   if (!f || (!f.cpf && !f.pis)) { sem++; continue; }
   const corpo = { dataInicial: iso(ini), dataFinal: iso(fim) };
   if (f.cpf) corpo.funcionarioCpf = f.cpf; else corpo.funcionarioPis = f.pis;
@@ -107,7 +121,15 @@ for (const c of colabs) {
   const rj = await r.json();
   const ps = pares(rj); const oc = ocorrencias(rj); nOc += oc.length;
   if (!rotulosMostrados) { console.log('colunas retornadas pela Secullum: ' + ps.map(([a]) => a).join(' | ')); rotulosMostrados = true; }
-  const sel = ps.filter(([a]) => COLUNA.test(String(a))).map(([a, v]) => ({ rotulo: String(a), valor: String(v ?? '') }));
+  const val = (re) => { const x = ps.find(([a]) => re.test(String(a))); return x ? String(x[1] ?? '').trim() : ''; };
+  const cols = (rj.colunas || rj.Colunas || []).map((x) => (typeof x === 'string' ? x : x.nome ?? x.titulo ?? x.descricao ?? x.cabecalho ?? ''));
+  const iBT = cols.findIndex((x) => /^btotal$/i.test(x));
+  let saldo = '';
+  for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l)[iBT]; if (iBT >= 0 && hora.test((v || '').replace(/^-/, ''))) saldo = v; }
+  const sel = [];
+  if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo });
+  if (val(/^bcred/i)) sel.push({ rotulo: 'Horas creditadas no período', valor: val(/^bcred/i) });
+  if (val(/^bdeb/i)) sel.push({ rotulo: 'Horas debitadas no período', valor: val(/^bdeb/i) });
   ok++;
   if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc, de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
 }

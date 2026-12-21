@@ -20,6 +20,12 @@ const db = admin.firestore();
 
 const g = (o, ...ns) => { for (const n of ns) { const k = Object.keys(o || {}).find((x) => x.toLowerCase() === n.toLowerCase()); if (k && o[k] != null && String(o[k]).trim() !== '') return o[k]; } return undefined; };
 const semZeros = (v) => String(v ?? '').trim().replace(/^0+/, '');
+const nn = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim();
+const pn = (v) => { const t = nn(v).split(' '); return t.length > 1 ? t[0] + ' ' + t[t.length - 1] : t[0]; };
+// acha o funcionário na Secullum: 1) matrícula = número de folha; 2) nome completo; 3) primeiro + último nome (se único)
+function acharFunc(c, porFolha, porNome, porPN) {
+  return porFolha.get(semZeros(c.matricula)) || porNome.get(nn(c.nome)) || (porPN.get(pn(c.nome)) || []).filter(Boolean).length === 1 && porPN.get(pn(c.nome))[0] || null;
+}
 const soDigitos = (v) => String(v ?? '').replace(/\D/g, '');
 
 async function lerItens(nome) {
@@ -87,8 +93,17 @@ for (const f of funcs) {
 }
 console.log(`funcionários na Secullum: ${funcs.length}; com número de folha: ${porFolha.size}`);
 
+
+const porNome = new Map(), porPN = new Map();
+for (const f of funcs) {
+  if (g(f, 'demissao')) continue;
+  const reg = { cpf: soDigitos(g(f, 'cpf')), pis: soDigitos(g(f, 'numeroPis', 'pis')) };
+  porNome.set(nn(g(f, 'nome')), reg);
+  porPN.set(pn(g(f, 'nome')), [...(porPN.get(pn(g(f, 'nome'))) || []), reg]);
+}
+
 const [atestados, colabs] = await Promise.all([lerItens('atestados'), lerItens('colaboradores')]);
-const matPorColab = new Map(colabs.map((c) => [c.id, semZeros(c.matricula)]));
+const colabPorId = new Map(colabs.map((c) => [c.id, c]));
 
 const marcRef = db.collection('rhu_integracao').doc('secullum_atestados');
 const marc = (await marcRef.get()).data() || {};
@@ -103,7 +118,7 @@ console.log(`atestados no RH: ${atestados.length}; novos a enviar (desde ${DESDE
 
 let ok = 0, semFuncionario = 0, erro = 0;
 for (const a of candidatos) {
-  const f = porFolha.get(matPorColab.get(a.colaboradorId) || '');
+  const cb = colabPorId.get(a.colaboradorId); const f = cb ? acharFunc(cb, porFolha, porNome, porPN) : null;
   if (!f || (!f.cpf && !f.pis)) { semFuncionario++; continue; }
   const corpo = { inicio: a.dataInicial, fim: a.dataFinal, motivo: 'Atestado médico', justificativaNome: JUSTIFICATIVA };
   if (f.cpf) corpo.cpf = f.cpf; else corpo.numeroPis = f.pis;
