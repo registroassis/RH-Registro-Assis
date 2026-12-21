@@ -150,7 +150,9 @@ const manuais = [...pedidos.entries()].filter(([k, em]) => porCod.has(k) && em >
 const nAuto = Math.max(0, Math.min(LOTE, LIM_AUTO - ctl.auto));
 const autos = [...porCod.keys()].filter((k) => !manuais.includes(k)).sort((x, y) => ((atual.get(x) || '') < (atual.get(y) || '') ? -1 : 1)).slice(0, nAuto);
 console.log(`consultas nesta hora até agora: automáticas ${ctl.auto}/${LIM_AUTO}, por pedido ${ctl.manual}/${LIM_MAN}; neste ciclo: ${autos.length} automáticas + ${manuais.length} por pedido`);
-const fila = [...manuais.map((k) => [k, 'manual']), ...autos.map((k) => [k, 'auto'])];
+let fila = [...manuais.map((k) => [k, 'manual']), ...autos.map((k) => [k, 'auto'])];
+const SO = nn(process.env.HORAS_SO || ''); // diagnóstico de uma pessoa só (não grava)
+if (SO) fila = [...porCod.entries()].filter(([, c]) => nn(c.nome).includes(SO)).slice(0, 1).map(([k]) => [k, 'manual']);
 
 for (const [k, tipo] of fila) {
   const c = porCod.get(k);
@@ -186,10 +188,18 @@ for (const [k, tipo] of fila) {
   }
   const sel = [];
   if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
+  if (SO) {
+    const L = rj.linhas || rj.Linhas || [];
+    for (const l of L) {
+      const cc = celulas(l, cols), d = dataDe(l, cc, cols.findIndex((x) => /^data/i.test(x)));
+      if (!oc.some((o) => o.data === d)) continue;
+      console.log(`dia sinalizado (dd=${(d || '').slice(8)}): ` + cols.map((n, i) => (cc[i] ? `${n}=${cc[i]}` : null)).filter(Boolean).join(' | '));
+    }
+  }
   ok++; if (saldo) comSaldo++;
-  if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString(), vm: 2 });
+  if (!DRY && !SO) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString(), vm: 2 });
 }
-if (!DRY) await ctlRef.set(ctl);
+if (!DRY && !SO) await ctlRef.set(ctl);
 console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok} (com saldo do banco de horas: ${comSaldo}); dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
 if (limite) console.log('Parou no limite de consultas da Secullum; os saldos já gravados foram mantidos e o próximo ciclo continua.');
 if (erro) process.exitCode = 1; // limite de consultas não conta como erro

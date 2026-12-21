@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '*/10 * * * *'
   workflow_dispatch:
+    inputs:
+      so:
+        description: 'Diagnóstico: só este colaborador (parte do nome)'
+        required: false
+        default: ''
 concurrency:
   group: horas-sync
 jobs:
@@ -21,4 +26,5 @@ jobs:
           SECULLUM_EMAIL: ${{ secrets.SECULLUM_EMAIL }}
           SECULLUM_SENHA: ${{ secrets.SECULLUM_SENHA }}
           DRY_RUN: ${{ vars.HORAS_DRY_RUN || 'true' }}
+          HORAS_SO: ${{ github.event.inputs.so || '' }}
           HORAS_COLUNA: ${{ vars.HORAS_COLUNA || 'banco|saldo' }}
