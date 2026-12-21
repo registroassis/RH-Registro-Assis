@@ -108,7 +108,7 @@ function ocorrencias(r) {
 
 const lista = db.collection('horas_publico').doc('lista');
 const antigos = new Map(((await lista.get()).data()?.itens || []).map((i) => [i.cod, i.v || 1]));
-const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false, nOc = 0;
+const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false, nOc = 0, comSaldo = 0;
 for (const c of colabs) {
   const m = semZeros(c.matricula); const k = cod(m);
   itens.push({ cod: k, nome: c.nome, v: antigos.get(k) || 1 });
@@ -128,9 +128,9 @@ for (const c of colabs) {
   for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l)[iBT]; if (iBT >= 0 && /^[+-]?\d{1,3}:\d{2}$/.test(v || '')) saldo = v; }
   const sel = [];
   if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
-  ok++;
+  ok++; if (saldo) comSaldo++;
   if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc, de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
 }
 if (!DRY) await lista.set({ itens, atualizadoEm: new Date().toISOString() });
-console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok}; dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
+console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok} (com saldo do banco de horas: ${comSaldo}); dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
 if (erro) process.exitCode = 1;

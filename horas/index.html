@@ -109,7 +109,7 @@ async function telaSaldo(u) {
     const s = await getDoc(doc(db, 'horas_saldos', k));
     if (!s.exists()) { $('#sd').textContent = 'Seu saldo ainda não foi carregado. Volte mais tarde.'; return; }
     const d = s.data(), br = (x) => (x || '').split('-').reverse().join('/');
-    $('#sd').outerHTML = (d.itens.length ? d.itens.filter((i) => /saldo/i.test(i.rotulo)).map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) ? 'neg' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<p>Nenhum saldo disponível.</p>')
+    $('#sd').outerHTML = (d.itens.filter((i) => /saldo/i.test(i.rotulo)).length ? d.itens.filter((i) => /saldo/i.test(i.rotulo)).map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) ? 'neg' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Volte mais tarde ou fale com o RH.</div></div>')
       + ((d.ocorrencias || []).length ? `<div class="alert"><b>Atenção: confira estes dias</b><ul>${d.ocorrencias.map((o) => `<li>${br(o.data)} — ${o.tipo === 'falta' ? 'horas em falta' + (o.valor ? ' (' + esc(o.valor) + ')' : '') + ' — falta, atraso ou saída antecipada' : 'pode ter esquecido de bater o ponto'}</li>`).join('')}</ul><div class="hint">Se esqueceu de bater o ponto ou tem justificativa, fale com o RH.</div></div>` : '<div class="okmsg">✔ Nenhuma falta ou batida esquecida no período.</div>')
       + `<p class="hint">Posição até ontem (${br(d.ate)}). Período ${br(d.de)} a ${br(d.ate)} · atualizado em ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}. Em caso de dúvida, fale com o RH.</p>`;
   } catch { $('#sd').textContent = 'Não foi possível carregar. Tente de novo.'; }
