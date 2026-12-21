@@ -58,6 +58,7 @@ console.log(`bancos disponíveis: ${bancos.length}`);
 // Justificativa existe?
 const rj = await http(`${API}/Justificativas`, tk, banco);
 const justs = rj.ok ? await rj.json() : [];
+console.log('justificativas: ' + (Array.isArray(justs) ? justs.length : 0) + '; campos: ' + (justs[0] ? Object.keys(justs[0]).join(', ') : '-') + '; nomes: ' + (Array.isArray(justs) ? justs.map((j) => JSON.stringify(j.nomeAbreviado ?? j.nomeCurto ?? j.descricao ?? j.nome ?? '')).join(' ') : ''));
 const nomeJust = (j) => String(j.nomeAbreviado ?? j.descricao ?? j.nome ?? '').trim();
 const existeJust = Array.isArray(justs) && justs.some((j) => nomeJust(j) === JUSTIFICATIVA);
 console.log(`justificativa "${JUSTIFICATIVA}" encontrada na Secullum: ${existeJust ? 'sim' : 'NÃO'}`);
@@ -68,6 +69,16 @@ const rf = await http(`${API}/Funcionarios`, tk, banco);
 if (!rf.ok) falha(`listar funcionários falhou (HTTP ${rf.status})`);
 const funcs = await rf.json();
 if (!Array.isArray(funcs)) falha('resposta de funcionários inesperada');
+
+// diagnóstico (sem dados pessoais): formato dos campos
+{
+  const k = funcs[0] ? Object.keys(funcs[0]) : [];
+  const cont = (n) => funcs.filter((f) => String(f[n] ?? '').trim()).length;
+  console.log('campos do funcionário: ' + k.join(', '));
+  console.log('preenchidos -> ' + ['numeroFolha','numeroFolhaPagamento','matricula','cpf','numeroPis','pis'].filter((n) => k.includes(n)).map((n) => `${n}: ${cont(n)}/${funcs.length}`).join(' | '));
+  const tam = new Set(funcs.map((f) => String(f.numeroFolha ?? f.matricula ?? '').trim().length));
+  console.log('tamanhos do número de folha: ' + [...tam].sort().join(','));
+}
 const porFolha = new Map();
 for (const f of funcs) {
   const k = semZeros(f.numeroFolha ?? f.numeroFolhaPagamento ?? f.matricula);

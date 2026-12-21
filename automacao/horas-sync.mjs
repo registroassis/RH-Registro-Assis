@@ -30,6 +30,16 @@ const banco = process.env.SECULLUM_BANCO_ID || bancos[0]?.id || falha('sem banco
 const rf = await fetch(`${API}/Funcionarios`, { headers: H(banco) });
 if (!rf.ok) falha(`listar funcionários falhou (HTTP ${rf.status})`);
 const funcs = await rf.json();
+
+// diagnóstico (sem dados pessoais): formato dos campos
+{
+  const k = funcs[0] ? Object.keys(funcs[0]) : [];
+  const cont = (n) => funcs.filter((f) => String(f[n] ?? '').trim()).length;
+  console.log('campos do funcionário: ' + k.join(', '));
+  console.log('preenchidos -> ' + ['numeroFolha','numeroFolhaPagamento','matricula','cpf','numeroPis','pis'].filter((n) => k.includes(n)).map((n) => `${n}: ${cont(n)}/${funcs.length}`).join(' | '));
+  const tam = new Set(funcs.map((f) => String(f.numeroFolha ?? f.matricula ?? '').trim().length));
+  console.log('tamanhos do número de folha: ' + [...tam].sort().join(','));
+}
 const porFolha = new Map();
 for (const f of funcs) { const k = semZeros(f.numeroFolha ?? f.numeroFolhaPagamento ?? f.matricula); if (k) porFolha.set(k, { cpf: dig(f.cpf), pis: dig(f.numeroPis ?? f.pis) }); }
 
