@@ -24,7 +24,13 @@ const nn = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 const pn = (v) => { const t = nn(v).split(' '); return t.length > 1 ? t[0] + ' ' + t[t.length - 1] : t[0]; };
 // acha o funcionário na Secullum: 1) matrícula = número de folha; 2) nome completo; 3) primeiro + último nome (se único)
 function acharFunc(c, porFolha, porNome, porPN) {
-  return porFolha.get(semZeros(c.matricula)) || porNome.get(nn(c.nome)) || (porPN.get(pn(c.nome)) || []).filter(Boolean).length === 1 && porPN.get(pn(c.nome))[0] || null;
+  // 1) nome completo igual; 2) primeiro + último nome, se só houver uma pessoa assim;
+  // 3) matrícula = número de folha, SOMENTE se o primeiro nome também for igual. Nunca só pela matrícula.
+  const exato = porNome.get(nn(c.nome)); if (exato) return exato;
+  const pp = porPN.get(pn(c.nome)) || []; if (pp.length === 1) return pp[0];
+  const f = porFolha.get(semZeros(c.matricula));
+  if (f && f.nome && nn(c.nome).split(' ')[0] === f.nome.split(' ')[0]) return f;
+  return null;
 }
 const soDigitos = (v) => String(v ?? '').replace(/\D/g, '');
 
@@ -89,7 +95,7 @@ if (!Array.isArray(funcs)) falha('resposta de funcionários inesperada');
 const porFolha = new Map();
 for (const f of funcs) {
   const k = semZeros(g(f, 'numeroFolha', 'matricula'));
-  if (k && !g(f, 'demissao')) porFolha.set(k, { cpf: soDigitos(g(f, 'cpf')), pis: soDigitos(g(f, 'numeroPis', 'pis')) });
+  if (k && !g(f, 'demissao')) porFolha.set(k, { cpf: soDigitos(g(f, 'cpf')), pis: soDigitos(g(f, 'numeroPis', 'pis')), nome: nn(g(f, 'nome')) });
 }
 console.log(`funcionários na Secullum: ${funcs.length}; com número de folha: ${porFolha.size}`);
 

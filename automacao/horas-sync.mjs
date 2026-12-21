@@ -18,7 +18,13 @@ const nn = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '
 const pn = (v) => { const t = nn(v).split(' '); return t.length > 1 ? t[0] + ' ' + t[t.length - 1] : t[0]; };
 // acha o funcionário na Secullum: 1) matrícula = número de folha; 2) nome completo; 3) primeiro + último nome (se único)
 function acharFunc(c, porFolha, porNome, porPN) {
-  return porFolha.get(semZeros(c.matricula)) || porNome.get(nn(c.nome)) || (porPN.get(pn(c.nome)) || []).filter(Boolean).length === 1 && porPN.get(pn(c.nome))[0] || null;
+  // 1) nome completo igual; 2) primeiro + último nome, se só houver uma pessoa assim;
+  // 3) matrícula = número de folha, SOMENTE se o primeiro nome também for igual. Nunca só pela matrícula.
+  const exato = porNome.get(nn(c.nome)); if (exato) return exato;
+  const pp = porPN.get(pn(c.nome)) || []; if (pp.length === 1) return pp[0];
+  const f = porFolha.get(semZeros(c.matricula));
+  if (f && f.nome && nn(c.nome).split(' ')[0] === f.nome.split(' ')[0]) return f;
+  return null;
 }
 const cod = (m) => createHash('sha256').update('horas|' + m).digest('hex').slice(0, 8);
 
@@ -47,7 +53,7 @@ const funcs = await rf.json();
   console.log('tamanhos do número de folha: ' + [...tam].sort().join(','));
 }
 const porFolha = new Map();
-for (const f of funcs) { const k = semZeros(g(f, 'numeroFolha', 'matricula')); if (k && !g(f, 'demissao')) porFolha.set(k, { cpf: dig(g(f, 'cpf')), pis: dig(g(f, 'numeroPis', 'pis')) }); }
+for (const f of funcs) { const k = semZeros(g(f, 'numeroFolha', 'matricula')); if (k && !g(f, 'demissao')) porFolha.set(k, { cpf: dig(g(f, 'cpf')), pis: dig(g(f, 'numeroPis', 'pis')), nome: nn(g(f, 'nome')) }); }
 
 
 const porNome = new Map(), porPN = new Map();
@@ -136,7 +142,7 @@ const horaChave = new Date().toISOString().slice(0, 13);
 const ctlRef = db.collection('horas_controle').doc('consumo');
 let ctl = (await ctlRef.get()).data() || {};
 if (ctl.hora !== horaChave) ctl = { hora: horaChave, auto: 0, manual: 0 };
-const atual = new Map((await db.collection('horas_saldos').get()).docs.map((d) => [d.id, d.data().atualizadoEm || '']));
+const atual = new Map((await db.collection('horas_saldos').get()).docs.map((d) => [d.id, d.data().vm === 2 ? d.data().atualizadoEm || '' : '']));
 const pedidos = new Map((await db.collection('horas_pedidos').get()).docs.map((d) => [d.id, d.data().ts?.toDate?.().toISOString() || '']));
 const porCod = new Map(colabs.map((c) => [cod(semZeros(c.matricula)), c]));
 const manuais = [...pedidos.entries()].filter(([k, em]) => porCod.has(k) && em > (atual.get(k) || '')).sort((x, y) => (x[1] < y[1] ? -1 : 1))
@@ -150,7 +156,7 @@ for (const [k, tipo] of fila) {
   const c = porCod.get(k);
   const m = semZeros(c.matricula);
   const f = acharFunc(c, porFolha, porNome, porPN);
-  if (!f || (!f.cpf && !f.pis)) { sem++; if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: [], ocorrencias: [], atualizadoEm: new Date().toISOString(), semCadastro: true }); continue; }
+  if (!f || (!f.cpf && !f.pis)) { sem++; if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: [], ocorrencias: [], atualizadoEm: new Date().toISOString(), semCadastro: true, vm: 2 }); continue; }
   const corpo = { dataInicial: iso(ini), dataFinal: iso(fim) };
   if (f.cpf) corpo.funcionarioCpf = f.cpf; else corpo.funcionarioPis = f.pis;
   ctl[tipo]++;
@@ -181,7 +187,7 @@ for (const [k, tipo] of fila) {
   const sel = [];
   if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
   ok++; if (saldo) comSaldo++;
-  if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
+  if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString(), vm: 2 });
 }
 if (!DRY) await ctlRef.set(ctl);
 console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok} (com saldo do banco de horas: ${comSaldo}); dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
