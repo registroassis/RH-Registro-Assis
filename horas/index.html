@@ -49,7 +49,7 @@ td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle;f
 <div id="app"></div>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js';
-import { getFirestore, doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js';
+import { getFirestore, doc, getDoc, setDoc, serverTimestamp, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js';
 const app = initializeApp({ apiKey:"AIzaSyDmYAjYeGQ8l2wfkzD76HdY5UaHQWO7KZQ", authDomain:"rh---registro-assis.firebaseapp.com", projectId:"rh---registro-assis", appId:"1:843775357323:web:911d17158b2dac72883f8e" });
 const db = getFirestore(app), auth = getAuth(app);
@@ -99,28 +99,37 @@ async function enviar() {
     $('#go').disabled = false;
   }
 }
+let parar = null;
 async function telaSaldo(u) {
   const k = (u.email || '').split('.v')[0];
   const nome = (lista.find((i) => i.cod === k) || {}).nome || '';
   document.body.className = '';
-  A.innerHTML = `<div class="top"><div class="t">${LOGOS}<div><small>RH Registro Assis · Assis · SP</small><h2>${esc(nome)}</h2></div></div><button class="btn sm" id="out">Sair</button></div><div class="main"><div id="sd" class="hint">Carregando seu saldo…</div></div>`;
-  $('#out').onclick = () => signOut(auth);
-  window.__k = k;
-  try {
-    const s = await getDoc(doc(db, 'horas_saldos', k));
-    if (!s.exists()) { $('#sd').textContent = 'Seu saldo ainda não foi carregado. Volte mais tarde.'; return; }
-    const d = s.data(); if (d.vm !== 2) d.itens = []; const br = (x) => (x || '').split('-').reverse().join('/');
-    $('#sd').outerHTML = (d.itens.filter((i) => /saldo/i.test(i.rotulo)).length ? d.itens.filter((i) => /saldo/i.test(i.rotulo)).map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) && /[1-9]/.test(i.valor) ? 'neg' : /[1-9]/.test(i.valor) ? 'pos' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Volte mais tarde ou fale com o RH.</div></div>')
+  A.innerHTML = `<div class="top"><div class="t">${LOGOS}<div><small>RH Registro Assis · Assis · SP</small><h2>${esc(nome)}</h2></div></div><button class="btn sm" id="out">Sair</button></div><div class="main"><div id="msg"></div><div id="sd" class="hint">Carregando seu saldo…</div><button class="btn block" id="atz">Atualizar agora</button><div class="hint" id="atzm"></div></div>`;
+  $('#out').onclick = () => { if (parar) parar(); signOut(auth); };
+  const br = (x) => (x || '').split('-').reverse().join('/');
+  let pedidoEm = 0, dados = null;
+  const desenhar = () => {
+    const d = dados, esperando = pedidoEm && (!d || new Date(d.atualizadoEm).getTime() < pedidoEm - 60000);
+    $('#atz').disabled = !!esperando;
+    $('#msg').innerHTML = esperando ? '<div class="okmsg" style="background:#E1EAF3;color:#1B4F91">⏳ Atualizando o seu saldo… leva uns 30 segundos.</div>' : '';
+    if (!d || d.vm !== 2) { $('#sd').innerHTML = esperando ? '' : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Toque em “Atualizar agora”.</div></div>'; return; }
+    const sal = (d.itens || []).filter((i) => /saldo/i.test(i.rotulo));
+    $('#sd').outerHTML = '<div id="sd">' + (sal.length ? sal.map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) && /[1-9]/.test(i.valor) ? 'neg' : /[1-9]/.test(i.valor) ? 'pos' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Fale com o RH.</div></div>')
       + ((d.ocorrencias || []).length ? `<div class="alert"><b>Batidas erradas</b><ul>${d.ocorrencias.map((o) => `<li>${br(o.data)} — ${o.tipo === 'falta' ? 'sem batidas no dia' : 'atraso: ' + (/[1-9]/.test(o.valor || '') ? esc(o.valor) : 'batida incompleta')}</li>`).join('')}</ul><div class="hint">Em caso de dúvida ou justificativa, fale com o RH.</div></div>` : '<div class="okmsg">✔ Batidas certas. Nenhum dia com batida errada no período.</div>')
-      + `<button class="btn block" id="atz">Atualizar agora</button><div class="hint" id="atzm"></div>`
-      + `<p class="hint">Posição até ontem (${br(d.ate)}). Período ${br(d.de)} a ${br(d.ate)} · atualizado em ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}. Em caso de dúvida, fale com o RH.</p>`;
-    $('#atz').onclick = async () => {
-      $('#atz').disabled = true;
-      try { await setDoc(doc(db, 'horas_pedidos', k), { em: new Date().toISOString(), ts: serverTimestamp() }); $('#atzm').textContent = 'Pedido enviado. Seu saldo é atualizado em até 10 minutos; depois, feche e abra esta página.'; }
-      catch { $('#atzm').textContent = 'Você já pediu há pouco. Aguarde uns 10 minutos para pedir de novo.'; }
-      setTimeout(() => { $('#atz').disabled = false; }, 600000);
-    };
-  } catch { $('#sd').textContent = 'Não foi possível carregar. Tente de novo.'; }
+      + `<p class="hint">Posição até ontem (${br(d.ate)}). Período ${br(d.de)} a ${br(d.ate)} · atualizado em ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}.</p></div>`;
+  };
+  const pedir = async (manual) => {
+    try { await setDoc(doc(db, 'horas_pedidos', k), { em: new Date().toISOString(), ts: serverTimestamp() }); pedidoEm = Date.now(); desenhar();
+      setTimeout(() => { if (pedidoEm && $('#atzm') && (!dados || new Date(dados.atualizadoEm).getTime() < pedidoEm - 60000)) $('#atzm').textContent = 'Ainda atualizando… O sistema atende das 7h às 19h, de segunda a sábado. Fora desse horário, seu saldo é atualizado quando voltar.'; }, 90000);
+    } catch { if (manual) $('#atzm').textContent = 'Você acabou de atualizar. Aguarde 2 minutos para pedir de novo.'; }
+  };
+  $('#atz').onclick = () => pedir(true);
+  let primeira = true;
+  parar = onSnapshot(doc(db, 'horas_saldos', k), (s) => {
+    dados = s.exists() ? s.data() : null; desenhar();
+    if (primeira) { primeira = false; // ao abrir a página, atualiza sozinho se os dados tiverem mais de 10 minutos
+      if (!dados || dados.vm !== 2 || Date.now() - new Date(dados.atualizadoEm).getTime() > 600000) pedir(false); }
+  }, () => { $('#sd').textContent = 'Não foi possível carregar. Tente de novo.'; });
 }
 try { await carregarLista(); } catch {}
 onAuthStateChanged(auth, (u) => (u && /@horas\.registroassis\.local$/.test(u.email || '') ? telaSaldo(u) : telaLogin()));

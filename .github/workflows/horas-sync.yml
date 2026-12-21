@@ -1,18 +1,21 @@
 name: horas-sync
+# Plantão do banco de horas: das 7h às 19h (Brasília), de segunda a sábado, atende os pedidos de atualização na hora.
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/30 10-21 * * 1-6'
   workflow_dispatch:
     inputs:
-      so:
-        description: 'Diagnóstico: só este colaborador (parte do nome)'
+      minutos:
+        description: 'Quantos minutos ficar de plantão'
         required: false
-        default: ''
+        default: '5'
 concurrency:
   group: horas-sync
+  cancel-in-progress: false
 jobs:
-  sync:
+  plantao:
     runs-on: ubuntu-latest
+    timeout-minutes: 58
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,5 +29,4 @@ jobs:
           SECULLUM_EMAIL: ${{ secrets.SECULLUM_EMAIL }}
           SECULLUM_SENHA: ${{ secrets.SECULLUM_SENHA }}
           DRY_RUN: ${{ vars.HORAS_DRY_RUN || 'true' }}
-          HORAS_SO: ${{ github.event.inputs.so || '' }}
-          HORAS_COLUNA: ${{ vars.HORAS_COLUNA || 'banco|saldo' }}
+          HORAS_MINUTOS: ${{ github.event.inputs.minutos || '55' }}

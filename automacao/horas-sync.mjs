@@ -1,4 +1,5 @@
-// Atualiza a área "Meu banco de horas": lista de nomes + saldo de cada colaborador (Secullum -> Firestore).
+// Atualiza a área "Meu banco de horas" SOB PEDIDO: quando o colaborador abre a página ou toca em "Atualizar agora",
+// este robô (que fica de plantão no horário comercial) consulta a Secullum só para aquela pessoa e grava o saldo.
 // Logs públicos: só contagens e nomes de colunas, nunca nomes de pessoas, CPFs, matrículas ou valores.
 import admin from 'firebase-admin';
 import { createHash } from 'node:crypto';
@@ -129,88 +130,76 @@ function ocorrencias(r) {
   return out;
 }
 
+
 const lista = db.collection('horas_publico').doc('lista');
 const antigos = new Map(((await lista.get()).data()?.itens || []).map((i) => [i.cod, i.v || 1]));
-const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false, nOc = 0, comSaldo = 0, esperado = 0, limite = false;
-for (const c of colabs) { const k = cod(semZeros(c.matricula)); itens.push({ cod: k, nome: c.nome, v: antigos.get(k) || 1 }); }
-if (!DRY) await lista.set({ itens, atualizadoEm: new Date().toISOString() }); // nomes primeiro: não dependem das consultas
+const porCod = new Map(colabs.map((c) => [cod(semZeros(c.matricula)), c]));
+const itens = [...porCod.entries()].map(([k, c]) => ({ cod: k, nome: c.nome, v: antigos.get(k) || 1 }));
+if (!DRY) await lista.set({ itens, atualizadoEm: new Date().toISOString() }); // lista de nomes da tela de acesso
 
-// ---- Orçamento de consultas por hora (limite da Secullum: 100/hora) ----
-// 70 para a atualização automática (em lotes, de 10 em 10 min) e 30 reservadas para quando um colaborador pede "Atualizar agora".
-const LIM_AUTO = Number(process.env.HORAS_LIM_AUTO || 70), LIM_MAN = Number(process.env.HORAS_LIM_MANUAL || 30), LOTE = Number(process.env.HORAS_LOTE || 11);
-const horaChave = new Date().toISOString().slice(0, 13);
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+const LIM_HORA = Number(process.env.HORAS_LIM_HORA || 95); // limite da Secullum: 100 consultas/hora
+const MINUTOS = Number(process.env.HORAS_MINUTOS || 55);
+const ATE_HORA_UTC = Number(process.env.HORAS_ATE_UTC || 22); // 22h UTC = 19h de Brasília
+const horaUtc = () => new Date().getUTCHours();
+const fimPlantao = Math.min(Date.now() + MINUTOS * 60000, new Date().setUTCHours(ATE_HORA_UTC, 0, 0, 0));
 const ctlRef = db.collection('horas_controle').doc('consumo');
 let ctl = (await ctlRef.get()).data() || {};
-if (ctl.hora !== horaChave) ctl = { hora: horaChave, auto: 0, manual: 0 };
-const atual = new Map((await db.collection('horas_saldos').get()).docs.map((d) => [d.id, d.data().vm === 2 ? d.data().atualizadoEm || '' : '']));
-const pedidos = new Map((await db.collection('horas_pedidos').get()).docs.map((d) => [d.id, d.data().ts?.toDate?.().toISOString() || '']));
-const porCod = new Map(colabs.map((c) => [cod(semZeros(c.matricula)), c]));
-const manuais = [...pedidos.entries()].filter(([k, em]) => porCod.has(k) && em > (atual.get(k) || '')).sort((x, y) => (x[1] < y[1] ? -1 : 1))
-  .slice(0, Math.max(0, LIM_MAN - ctl.manual)).map(([k]) => k);
-const nAuto = Math.max(0, Math.min(LOTE, LIM_AUTO - ctl.auto));
-const autos = [...porCod.keys()].filter((k) => !manuais.includes(k)).sort((x, y) => ((atual.get(x) || '') < (atual.get(y) || '') ? -1 : 1)).slice(0, nAuto);
-console.log(`consultas nesta hora até agora: automáticas ${ctl.auto}/${LIM_AUTO}, por pedido ${ctl.manual}/${LIM_MAN}; neste ciclo: ${autos.length} automáticas + ${manuais.length} por pedido`);
-let fila = [...manuais.map((k) => [k, 'manual']), ...autos.map((k) => [k, 'auto'])];
-const SO = nn(process.env.HORAS_SO || ''); // diagnóstico de uma pessoa só (não grava)
-if (SO) fila = [...porCod.entries()].filter(([, c]) => nn(c.nome).includes(SO)).slice(0, 1).map(([k]) => [k, 'manual']);
+let ok = 0, sem = 0, erro = 0, comSaldo = 0, nOc = 0;
 
-for (const [k, tipo] of fila) {
+// consulta e grava UM colaborador. Devolve 'ok' | 'sem' | 'erro' | 'limite'
+async function atualizar(k) {
   const c = porCod.get(k);
-  const m = semZeros(c.matricula);
   const f = acharFunc(c, porFolha, porNome, porPN);
-  if (!f || (!f.cpf && !f.pis)) { sem++; if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: [], ocorrencias: [], atualizadoEm: new Date().toISOString(), semCadastro: true, vm: 2 }); continue; }
+  if (!f || (!f.cpf && !f.pis)) {
+    if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: [], ocorrencias: [], atualizadoEm: new Date().toISOString(), semCadastro: true, vm: 2 });
+    return 'sem';
+  }
+  const chave = new Date().toISOString().slice(0, 13);
+  if (ctl.hora !== chave) ctl = { hora: chave, n: 0 };
+  if (ctl.n >= LIM_HORA) return 'limite';
   const corpo = { dataInicial: iso(ini), dataFinal: iso(fim) };
   if (f.cpf) corpo.funcionarioCpf = f.cpf; else corpo.funcionarioPis = f.pis;
-  ctl[tipo]++;
-  let r, tentativas = 0;
-  for (;;) {
-    r = await fetch(`${API}/Calcular`, { method: 'POST', headers: { ...H(banco), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
-    if (r.status !== 429 || ++tentativas > 3 || esperado > 240) break;
-    const seg = Math.min(Math.max(Number(r.headers.get('retry-after')) || 90, 30), 300); // limite da Secullum: 100 consultas/hora
-    if (tentativas === 1) console.log('limite de consultas da Secullum atingido; aguardando para continuar');
-    esperado += seg; await new Promise((res) => setTimeout(res, seg * 1000));
-  }
-  if (r.status === 429) { limite = true; break; }
-  if (!r.ok) { erro++; console.log(`erro HTTP ${r.status} ao calcular um colaborador`); continue; }
+  ctl.n++;
+  const r = await fetch(`${API}/Calcular`, { method: 'POST', headers: { ...H(banco), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+  if (r.status === 429) { console.log('limite de consultas da Secullum atingido'); ctl.n = LIM_HORA; return 'limite'; }
+  if (!r.ok) { console.log(`erro HTTP ${r.status} ao calcular um colaborador`); return 'erro'; }
   const rj = await r.json();
-  const ps = pares(rj); const oc = ocorrencias(rj); nOc += oc.length; for (const o of oc) { if ((globalThis.__am = (globalThis.__am || 0) + 1) <= 12) console.log(`amostra ${o.tipo}: ${o.dbg}`); }
-  if (!rotulosMostrados) { console.log('colunas retornadas pela Secullum: ' + ps.map(([a]) => a).join(' | ')); rotulosMostrados = true; }
-  const val = (re) => { const x = ps.find(([a]) => re.test(String(a))); return x ? String(x[1] ?? '').trim() : ''; };
+  const oc = ocorrencias(rj); nOc += oc.length;
   const cols = (rj.colunas || rj.Colunas || []).map((x) => (typeof x === 'string' ? x : x.nome ?? x.titulo ?? x.descricao ?? x.cabecalho ?? ''));
   const iBT = cols.findIndex((x) => /^bsaldo$/i.test(x)); // saldo acumulado dia a dia: vale o da última linha (ontem)
   let saldo = '';
   for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l, cols)[iBT]; if (iBT >= 0 && /^[+-]?\d{1,3}:\d{2}$/.test(v || '')) saldo = v; }
-  if (!globalThis.__dbg) { globalThis.__dbg = 1;
-    const L = rj.linhas || rj.Linhas || [];
-    const mask = (v) => String(v ?? '').replace(/\d/g, '9');
-    console.log(`diag: colunas=${cols.length}; linhas=${L.length}; indice BSaldo=${iBT}; linha0 é ${Array.isArray(L[0]) ? 'lista' : typeof L[0]}; células linha0=${L[0] ? celulas(L[0], cols).length : 0}; chaves linha0=${L[0] && !Array.isArray(L[0]) ? Object.keys(L[0]).slice(0, 12).join(',') : '-'}; Value é ${Array.isArray(L[0]?.Value) ? 'lista' : typeof L[0]?.Value}; chaves de Value=${L[0]?.Value && typeof L[0].Value === 'object' && !Array.isArray(L[0].Value) ? Object.keys(L[0].Value).slice(0, 6).join(',') : '-'}; Key mascarada=${JSON.stringify(mask(L[0]?.Key))}`);
-    console.log('diag: BSaldo (últimas 3, dígitos mascarados): ' + L.slice(-3).map((l) => JSON.stringify(mask(celulas(l, cols)[iBT]))).join(' '));
+  const sel = saldo ? [{ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') }] : [];
+  if (saldo) comSaldo++;
+  if (!DRY) {
+    await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString(), vm: 2 });
+    await ctlRef.set(ctl);
   }
-  const sel = [];
-  if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
-  if (SO) {
-    const L = rj.linhas || rj.Linhas || [], ix = (n) => cols.findIndex((x) => x === n);
-    const cel = (l, n) => celulas(l, cols)[ix(n)] || '';
-    const mins = (v) => { const m = String(v).match(/^([+-]?)(\d+):(\d{2})$/); return m ? (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]) : null; };
-    const ult = L[L.length - 1], pen = L[L.length - 2];
-    const tot = (n) => { const x = ps.find(([a]) => a === n); return x ? String(x[1] ?? '').trim() : ''; };
-    console.log('diag-bool: saldo última linha == saldo da anterior + BTotal da última: ' + (mins(cel(ult, 'BSaldo')) === (mins(cel(pen, 'BSaldo')) ?? 0) + (mins(cel(ult, 'BTotal')) ?? 0)));
-    console.log('diag-bool: BSaldo do total == BSaldo da última linha: ' + (tot('BSaldo') === cel(ult, 'BSaldo').replace(/^\+/, '')));
-    console.log('diag-bool: BSaldo da última linha == BSaldo da primeira - BTotal da primeira + soma dos BTotal: ' + (mins(cel(ult, 'BSaldo')) === (mins(cel(L[0], 'BSaldo')) ?? 0) - (mins(cel(L[0], 'BTotal')) ?? 0) + L.reduce((t, l) => t + (mins(cel(l, 'BTotal')) ?? 0), 0)));
-    console.log(`diag: linhas com BSaldo vazio=${L.filter((l) => !cel(l, 'BSaldo')).length}/${L.length}; sinal da última=${/^-/.test(cel(ult, 'BSaldo')) ? 'negativo' : 'positivo/zero'}; saldo gravado=${saldo ? 'sim' : 'não'}; sinal do gravado=${/^-/.test(saldo) ? 'negativo' : 'positivo/zero'}; gravado == última linha: ${saldo.replace(/^\+/, '') === cel(ult, 'BSaldo').replace(/^\+/, '')}; total BSaldo tem sinal ${/^-/.test(tot('BSaldo')) ? 'negativo' : 'positivo/zero'}`);
-  }
-  if (SO) {
-    const L = rj.linhas || rj.Linhas || [];
-    for (const l of L) {
-      const cc = celulas(l, cols), d = dataDe(l, cc, cols.findIndex((x) => /^data/i.test(x)));
-      if (!oc.some((o) => o.data === d)) continue;
-      console.log(`dia sinalizado (dd=${(d || '').slice(8)}): ` + cols.map((n, i) => (cc[i] ? `${n}=${cc[i]}` : null)).filter(Boolean).join(' | '));
-    }
-  }
-  ok++; if (saldo) comSaldo++;
-  if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString(), vm: 2 });
+  return 'ok';
 }
-if (!DRY && !SO) await ctlRef.set(ctl);
-console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok} (com saldo do banco de horas: ${comSaldo}); dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
-if (limite) console.log('Parou no limite de consultas da Secullum; os saldos já gravados foram mantidos e o próximo ciclo continua.');
-if (erro) process.exitCode = 1; // limite de consultas não conta como erro
+
+// ---- plantão: atende pedidos assim que chegam (checa a cada 15 s) ----
+const Timestamp = admin.firestore.Timestamp;
+const saldos = new Map((await db.collection('horas_saldos').get()).docs.map((d) => [d.id, d.data().vm === 2 ? d.data().atualizadoEm || '' : '']));
+const pendentes = new Map(); // cod -> ts do pedido (ISO)
+let visto = new Date(0);
+const ler = async () => {
+  const q = await db.collection('horas_pedidos').where('ts', '>', Timestamp.fromDate(visto)).orderBy('ts').get();
+  for (const d of q.docs) { const ts = d.data().ts.toDate(); if (ts > visto) visto = ts; if (porCod.has(d.id) && ts.toISOString() > (saldos.get(d.id) || '')) pendentes.set(d.id, ts.toISOString()); }
+};
+console.log(`plantão iniciado (até ${Math.round((fimPlantao - Date.now()) / 60000)} min)`);
+let ciclos = 0;
+while (Date.now() < fimPlantao && horaUtc() < ATE_HORA_UTC) {
+  await ler(); ciclos++;
+  for (const [k] of [...pendentes.entries()].sort((a, b) => (a[1] < b[1] ? -1 : 1))) {
+    const res = await atualizar(k);
+    if (res === 'limite') break; // tenta de novo no próximo ciclo (quando a hora virar)
+    pendentes.delete(k); saldos.set(k, new Date().toISOString());
+    if (res === 'ok') ok++; else if (res === 'sem') sem++; else erro++;
+  }
+  if (DRY) break;
+  await dormir(15000);
+}
+console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}plantão encerrado; verificações: ${ciclos}; atualizados: ${ok} (com saldo: ${comSaldo}); sem funcionário na Secullum: ${sem}; dias com batida errada: ${nOc}; com erro: ${erro}; pendentes: ${pendentes.size}`);
+if (erro) process.exitCode = 1;
