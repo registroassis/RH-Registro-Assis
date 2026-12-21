@@ -197,7 +197,7 @@ for (const [k, tipo] of fila) {
     }
   }
   ok++; if (saldo) comSaldo++;
-  if (!DRY && !SO) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString(), vm: 2 });
+  if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString(), vm: 2 });
 }
 if (!DRY && !SO) await ctlRef.set(ctl);
 console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok} (com saldo do banco de horas: ${comSaldo}); dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
