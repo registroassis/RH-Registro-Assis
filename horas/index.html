@@ -36,7 +36,7 @@ button{font-family:inherit}button:focus-visible,a:focus-visible{outline:2px soli
 .card{background:var(--white);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 20px;margin-bottom:14px}
 .big{background:var(--white);border:1px solid var(--line);border-left:4px solid var(--brass);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 20px;margin-bottom:12px}
 .big .l{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--ink-40);font-weight:600}
-.big .v{font:700 34px/1.2 Poppins,sans-serif;color:var(--ink);margin-top:2px}.neg{color:var(--danger)!important}
+.big .v{font:700 34px/1.2 Poppins,sans-serif;color:var(--ink);margin-top:2px}.neg{color:var(--danger)!important}.pos{color:#1E7F4F!important}
 .alert{background:var(--warning-bg);border:1px solid #e8cfa6;border-radius:var(--radius);padding:14px 18px;margin-bottom:14px}
 .alert b{font-family:Poppins,sans-serif;color:var(--warning)}.alert ul{margin:8px 0 6px;padding-left:18px}
 .okmsg{background:var(--success-bg);color:var(--success);border-radius:var(--radius);padding:10px 14px;margin-bottom:14px;font-size:13px;font-weight:500}
@@ -110,7 +110,7 @@ async function telaSaldo(u) {
     const s = await getDoc(doc(db, 'horas_saldos', k));
     if (!s.exists()) { $('#sd').textContent = 'Seu saldo ainda não foi carregado. Volte mais tarde.'; return; }
     const d = s.data(); if (d.vm !== 2) d.itens = []; const br = (x) => (x || '').split('-').reverse().join('/');
-    $('#sd').outerHTML = (d.itens.filter((i) => /saldo/i.test(i.rotulo)).length ? d.itens.filter((i) => /saldo/i.test(i.rotulo)).map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) ? 'neg' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Volte mais tarde ou fale com o RH.</div></div>')
+    $('#sd').outerHTML = (d.itens.filter((i) => /saldo/i.test(i.rotulo)).length ? d.itens.filter((i) => /saldo/i.test(i.rotulo)).map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) && /[1-9]/.test(i.valor) ? 'neg' : /[1-9]/.test(i.valor) ? 'pos' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Volte mais tarde ou fale com o RH.</div></div>')
       + ((d.ocorrencias || []).length ? `<div class="alert"><b>Batidas erradas</b><ul>${d.ocorrencias.map((o) => `<li>${br(o.data)} — ${o.tipo === 'falta' ? 'sem batidas no dia' : 'atraso: ' + (/[1-9]/.test(o.valor || '') ? esc(o.valor) : 'batida incompleta')}</li>`).join('')}</ul><div class="hint">Em caso de dúvida ou justificativa, fale com o RH.</div></div>` : '<div class="okmsg">✔ Batidas certas. Nenhum dia com batida errada no período.</div>')
       + `<button class="btn block" id="atz">Atualizar agora</button><div class="hint" id="atzm"></div>`
       + `<p class="hint">Posição até ontem (${br(d.ate)}). Período ${br(d.de)} a ${br(d.ate)} · atualizado em ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}. Em caso de dúvida, fale com o RH.</p>`;
