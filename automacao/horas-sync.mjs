@@ -113,8 +113,9 @@ function ocorrencias(r) {
     const marcadas = bat.filter((v) => hora.test(v)).length;
     const texto = bat.some((v) => v && !hora.test(v)); // justificativa, folga, feriado...
     const faltou = iFalta >= 0 && /[1-9]/.test(c[iFalta] || '');
-    if (faltou) out.push({ data, tipo: 'falta', valor: c[iFalta] });
-    else if (!texto && marcadas % 2 === 1) out.push({ data, tipo: 'batida' });
+    const dbg = `batidas=${JSON.stringify(bat.map((v) => v.replace(/\d/g, '9')))} faltas=${JSON.stringify((c[iFalta] || '').replace(/\d/g, '9'))} dow=${new Date(data + 'T12:00:00Z').getUTCDay()} outrasColunasComTexto=${JSON.stringify(c.map((v, i) => (!iBat.includes(i) && i !== iData && /[A-Za-zÀ-ú]{2,}/.test(v) ? cols[i] + ':' + v : null)).filter(Boolean))}`;
+    if (faltou) out.push({ data, tipo: 'falta', valor: c[iFalta], dbg });
+    else if (!texto && marcadas % 2 === 1) out.push({ data, tipo: 'batida', dbg });
   }
   return out;
 }
@@ -161,7 +162,7 @@ for (const [k, tipo] of fila) {
   if (r.status === 429) { limite = true; break; }
   if (!r.ok) { erro++; console.log(`erro HTTP ${r.status} ao calcular um colaborador`); continue; }
   const rj = await r.json();
-  const ps = pares(rj); const oc = ocorrencias(rj); nOc += oc.length;
+  const ps = pares(rj); const oc = ocorrencias(rj); nOc += oc.length; for (const o of oc) { if ((globalThis.__am = (globalThis.__am || 0) + 1) <= 12) console.log(`amostra ${o.tipo}: ${o.dbg}`); }
   if (!rotulosMostrados) { console.log('colunas retornadas pela Secullum: ' + ps.map(([a]) => a).join(' | ')); rotulosMostrados = true; }
   const val = (re) => { const x = ps.find(([a]) => re.test(String(a))); return x ? String(x[1] ?? '').trim() : ''; };
   const cols = (rj.colunas || rj.Colunas || []).map((x) => (typeof x === 'string' ? x : x.nome ?? x.titulo ?? x.descricao ?? x.cabecalho ?? ''));
@@ -177,7 +178,7 @@ for (const [k, tipo] of fila) {
   const sel = [];
   if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
   ok++; if (saldo) comSaldo++;
-  if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc, de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
+  if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
 }
 if (!DRY) await ctlRef.set(ctl);
 console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok} (com saldo do banco de horas: ${comSaldo}); dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
