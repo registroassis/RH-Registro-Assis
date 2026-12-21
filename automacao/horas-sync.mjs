@@ -109,9 +109,10 @@ function ocorrencias(r) {
 const lista = db.collection('horas_publico').doc('lista');
 const antigos = new Map(((await lista.get()).data()?.itens || []).map((i) => [i.cod, i.v || 1]));
 const itens = []; let ok = 0, sem = 0, erro = 0, rotulosMostrados = false, nOc = 0, comSaldo = 0, esperado = 0, limite = false;
+for (const c of colabs) { const k = cod(semZeros(c.matricula)); itens.push({ cod: k, nome: c.nome, v: antigos.get(k) || 1 }); }
+if (!DRY) await lista.set({ itens, atualizadoEm: new Date().toISOString() }); // nomes primeiro: não dependem das consultas
 for (const c of colabs) {
   const m = semZeros(c.matricula); const k = cod(m);
-  itens.push({ cod: k, nome: c.nome, v: antigos.get(k) || 1 });
   const f = acharFunc(c, porFolha, porNome, porPN);
   if (!f || (!f.cpf && !f.pis)) { sem++; continue; }
   const corpo = { dataInicial: iso(ini), dataFinal: iso(fim) };
@@ -145,7 +146,6 @@ for (const c of colabs) {
   ok++; if (saldo) comSaldo++;
   if (!DRY) await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc, de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString() });
 }
-if (!DRY && !limite) await lista.set({ itens, atualizadoEm: new Date().toISOString() });
 console.log(`${DRY ? 'TESTE (nada foi gravado). ' : ''}saldos lidos: ${ok} (com saldo do banco de horas: ${comSaldo}); dias com falta/batida esquecida: ${nOc}; sem funcionário na Secullum: ${sem}; com erro: ${erro}`);
 if (limite) console.log('Parou no limite de consultas da Secullum; os saldos já gravados foram mantidos e o próximo ciclo continua.');
 if (erro) process.exitCode = 1; // limite de consultas não conta como erro
