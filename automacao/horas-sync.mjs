@@ -189,6 +189,17 @@ for (const [k, tipo] of fila) {
   const sel = [];
   if (saldo) sel.push({ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') });
   if (SO) {
+    const L = rj.linhas || rj.Linhas || [], ix = (n) => cols.findIndex((x) => x === n);
+    const cel = (l, n) => celulas(l, cols)[ix(n)] || '';
+    const mins = (v) => { const m = String(v).match(/^([+-]?)(\d+):(\d{2})$/); return m ? (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]) : null; };
+    const ult = L[L.length - 1], pen = L[L.length - 2];
+    const tot = (n) => { const x = ps.find(([a]) => a === n); return x ? String(x[1] ?? '').trim() : ''; };
+    console.log('diag-bool: saldo última linha == saldo da anterior + BTotal da última: ' + (mins(cel(ult, 'BSaldo')) === (mins(cel(pen, 'BSaldo')) ?? 0) + (mins(cel(ult, 'BTotal')) ?? 0)));
+    console.log('diag-bool: BSaldo do total == BSaldo da última linha: ' + (tot('BSaldo') === cel(ult, 'BSaldo').replace(/^\+/, '')));
+    console.log('diag-bool: BSaldo da última linha == BSaldo da primeira - BTotal da primeira + soma dos BTotal: ' + (mins(cel(ult, 'BSaldo')) === (mins(cel(L[0], 'BSaldo')) ?? 0) - (mins(cel(L[0], 'BTotal')) ?? 0) + L.reduce((t, l) => t + (mins(cel(l, 'BTotal')) ?? 0), 0)));
+    console.log(`diag: linhas com BSaldo vazio=${L.filter((l) => !cel(l, 'BSaldo')).length}/${L.length}; sinal da última=${/^-/.test(cel(ult, 'BSaldo')) ? 'negativo' : 'positivo/zero'}; saldo gravado=${saldo ? 'sim' : 'não'}; sinal do gravado=${/^-/.test(saldo) ? 'negativo' : 'positivo/zero'}; gravado == última linha: ${saldo.replace(/^\+/, '') === cel(ult, 'BSaldo').replace(/^\+/, '')}; total BSaldo tem sinal ${/^-/.test(tot('BSaldo')) ? 'negativo' : 'positivo/zero'}`);
+  }
+  if (SO) {
     const L = rj.linhas || rj.Linhas || [];
     for (const l of L) {
       const cc = celulas(l, cols), d = dataDe(l, cc, cols.findIndex((x) => /^data/i.test(x)));
