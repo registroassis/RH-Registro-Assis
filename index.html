@@ -3536,6 +3536,14 @@ function viewAtestados(){
   const totalDias = list.reduce((s,a)=>s+(Number(a.dias)||0),0);
   const tiposAtendimentoDisponiveis = [...new Set(S.atestados.map(a=>(a.tipoAtendimento||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'pt-BR'));
   const cidsDisponiveis = [...new Set(S.atestados.map(a=>(a.cid||'').trim().toUpperCase()).filter(Boolean))].sort();
+  const pendSec = S.atestados.filter(a=>a.horaInicio && a.horaFim && !a.secullumLancado && a.lancadoPor!=='Importação Cartão Ponto' && String(a.lancadoEm||'').slice(0,10)>='2026-12-22').sort((x,y)=>(x.dataInicial||'').localeCompare(y.dataInicial||''));
+  const blocoSec = (isGestao() && pendSec.length) ? `<div class="card" style="border-left:4px solid var(--brass);margin-bottom:14px;"><div style="padding:14px 18px;">
+    <div style="font-family:'Poppins',sans-serif;font-weight:600;color:var(--ink);">Atestados de algumas horas para lançar no Secullum (${pendSec.length})</div>
+    <div class="small muted" style="margin:3px 0 10px;">No Secullum: clique com o botão direito numa hora do dia → <b>Incluir ajuste parcial</b> → <b>Incluir</b> → cole os dados. Depois marque como lançado.</div>
+    ${pendSec.map(a=>{ const c=S.colaboradores.find(x=>x.id===a.colaboradorId); const txt=`${fmtD(parseD(a.dataInicial))} · AT. MED · início ${a.horaInicio} · fim ${a.horaFim} · Positivo`;
+      return `<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line);"><div><b>${esc(c?c.nome:'—')}</b> · ${esc(txt)}</div>
+      <div><button class="btn btn-sm" onclick="navigator.clipboard.writeText(${JSON.stringify(txt).replace(/"/g,'&quot;')}).then(()=>toast('Dados copiados.'))">Copiar dados</button> <button class="btn btn-sm btn-primary" onclick="marcarSecullumLancado('${a.id}')">✔ Já lancei</button></div></div>`; }).join('')}
+  </div></div>` : '';
   return `
   <div class="section-head">
     <div><h2>Atestados</h2><div class="section-desc">${list.length} atestado(s) apresentado(s) · ${totalDias} dia(s) no total${podeVerCID()?'':' · CID oculto para o seu perfil'}</div></div>
@@ -3550,6 +3558,7 @@ function viewAtestados(){
     ${podeVerCID()? `<div class="field"><label>CID</label><select onchange="ATESTADOS_FILTER.cid=this.value;renderContentOnly()"><option value="">Todos</option>${cidsDisponiveis.map(c=>`<option value="${esc(c)}" ${ATESTADOS_FILTER.cid.toUpperCase()===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>` : ''}
     <button class="btn btn-sm" onclick="exportCSV(atestadosParaCSV(),'atestados.csv')">Exportar CSV</button>
   </div>
+  ${blocoSec}
   <div class="card"><div class="table-wrap"><table>
     <thead><tr><th>Colaborador</th><th>Setor</th><th>Período</th><th>Dias</th><th>Horas</th><th>CID</th><th></th></tr></thead>
     <tbody>${list.map(a=>{ const c=S.colaboradores.find(x=>x.id===a.colaboradorId);
@@ -3565,6 +3574,7 @@ function atestadosParaCSV(){
   S.atestados.forEach(a=>{ const c=S.colaboradores.find(x=>x.id===a.colaboradorId); rows.push([c?c.nome:'', setorNome(c?.setorPrincipal), a.dataInicial, a.dataFinal, a.dias, a.horas, a.cid||'']); });
   return rows;
 }
+function marcarSecullumLancado(id){ const a=S.atestados.find(x=>x.id===id); if(!a) return; a.secullumLancado=true; logAudit('edicao','atestado', `Marcou ajuste parcial lançado no Secullum (${colabNome(a.colaboradorId)})`); persist(); render(); toast('Marcado como lançado.'); }
 function abrirFormAtestado(id){
   const a = id? S.atestados.find(x=>x.id===id): null;
   const cidField = podeVerCID() ? `

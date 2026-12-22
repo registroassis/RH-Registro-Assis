@@ -137,7 +137,7 @@ function montarMotivo(a) {
 
 let ok = 0, semFuncionario = 0, erro = 0;
 // Atestado de algumas horas = "Ajuste Parcial" no Secullum, que a API deles não oferece: fica para lançar à mão.
-const ehParcial = (a) => Number(a.horas) > 0 && !Number(a.dias);
+const ehParcial = (a) => !!(a.horaInicio && a.horaFim) || Number(a.horas) > 0; // no RH, atestado de horas tem horário de início e fim
 let manuais = 0;
 for (const a of candidatos) {
   if (ehParcial(a)) { manuais++; enviados[a.id] = { status: 'manual', em: new Date().toISOString() }; continue; }
