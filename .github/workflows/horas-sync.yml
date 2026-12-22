@@ -2,7 +2,7 @@ name: horas-sync
 # Plantão do banco de horas: das 7h às 19h (Brasília), de segunda a sábado, atende os pedidos de atualização na hora.
 on:
   schedule:
-    - cron: '*/30 10-21 * * 1-6'
+    - cron: '*/10 10-21 * * 1-6'
   workflow_dispatch:
     inputs:
       minutos:
