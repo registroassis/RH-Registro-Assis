@@ -1,8 +1,8 @@
 name: horas-sync
-# Plantão do banco de horas: das 7h às 19h (Brasília), de segunda a sábado, atende os pedidos de atualização na hora.
+# Plantão do banco de horas: das 7h às 17h (Brasília), de segunda a sábado, atende os pedidos de atualização na hora.
 on:
   schedule:
-    - cron: '*/10 10-21 * * 1-6'
+    - cron: '*/5 10-19 * * 1-6'
   workflow_dispatch:
     inputs:
       minutos:
@@ -17,6 +17,9 @@ on:
         description: 'Diagnóstico agregado (deixe vazio)'
         required: false
         default: ''
+permissions:
+  actions: write
+  contents: read
 concurrency:
   group: horas-sync
   cancel-in-progress: false
@@ -38,5 +41,6 @@ jobs:
           SECULLUM_SENHA: ${{ secrets.SECULLUM_SENHA }}
           DRY_RUN: ${{ vars.HORAS_DRY_RUN || 'true' }}
           HORAS_CONF: ${{ github.event.inputs.conf }}
+          GITHUB_TOKEN: ${{ github.token }}
           HORAS_DIAG: ${{ github.event.inputs.diag }}
           HORAS_MINUTOS: ${{ github.event.inputs.minutos || '55' }}

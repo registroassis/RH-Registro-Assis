@@ -120,7 +120,7 @@ async function telaSaldo(u) {
   };
   const pedir = async (manual) => {
     try { await setDoc(doc(db, 'horas_pedidos', k), { em: new Date().toISOString(), ts: serverTimestamp() }); pedidoEm = Date.now(); desenhar();
-      setTimeout(() => { if (pedidoEm && $('#atzm') && (!dados || new Date(dados.atualizadoEm).getTime() < pedidoEm - 60000)) $('#atzm').textContent = 'Ainda atualizando… O sistema atende das 7h às 19h, de segunda a sábado. Fora desse horário, seu saldo é atualizado quando voltar.'; }, 90000);
+      setTimeout(() => { if (pedidoEm && $('#atzm') && (!dados || new Date(dados.atualizadoEm).getTime() < pedidoEm - 60000)) $('#atzm').textContent = 'Ainda atualizando… O sistema atende das 7h às 17h, de segunda a sábado. Fora desse horário, seu saldo é atualizado quando voltar.'; }, 90000);
     } catch { if (manual) $('#atzm').textContent = 'Você acabou de atualizar. Aguarde 2 minutos para pedir de novo.'; }
   };
   $('#atz').onclick = () => pedir(true);

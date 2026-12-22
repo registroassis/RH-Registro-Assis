@@ -142,7 +142,7 @@ if (!DRY) await lista.set({ itens, atualizadoEm: new Date().toISOString() }); //
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 const LIM_HORA = Number(process.env.HORAS_LIM_HORA || 95); // limite da Secullum: 100 consultas/hora
 const MINUTOS = Number(process.env.HORAS_MINUTOS || 55);
-const ATE_HORA_UTC = Number(process.env.HORAS_ATE_UTC || 22); // 22h UTC = 19h de Brasília
+const ATE_HORA_UTC = Number(process.env.HORAS_ATE_UTC || 20); // 20h UTC = 17h de Brasília
 const horaUtc = () => new Date().getUTCHours();
 const fimPlantao = Math.min(Date.now() + MINUTOS * 60000, new Date().setUTCHours(ATE_HORA_UTC, 0, 0, 0));
 const ctlRef = db.collection('horas_controle').doc('consumo');
@@ -220,9 +220,21 @@ const ler = async () => {
   const q = await db.collection('horas_pedidos').where('ts', '>', Timestamp.fromDate(visto)).orderBy('ts').get();
   for (const d of q.docs) { const ts = d.data().ts.toDate(); if (ts > visto) visto = ts; if (porCod.has(d.id) && ts.toISOString() > (saldos.get(d.id) || '')) pendentes.set(d.id, ts.toISOString()); }
 };
+// Encadeamento: 5 min antes de acabar, este plantão agenda o próximo, para nunca haver intervalo sem plantão
+let proximoAgendado = false;
+async function agendarProximo() {
+  proximoAgendado = true;
+  if (!process.env.GITHUB_TOKEN || !process.env.GITHUB_REPOSITORY || DRY) return;
+  const dow = new Date(Date.now() - 3 * 3600000).getUTCDay(); // dia da semana em Brasília
+  if (dow === 0 || horaUtc() >= ATE_HORA_UTC - 1) return; // domingo ou perto do fim do expediente
+  const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/actions/workflows/horas-sync.yml/dispatches`, { method: 'POST',
+    headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, 'X-GitHub-Api-Version': '2022-11-28' }, body: JSON.stringify({ ref: 'main', inputs: { minutos: '55' } }) });
+  console.log(`próximo plantão agendado: HTTP ${r.status}`);
+}
 console.log(`plantão iniciado (até ${Math.round((fimPlantao - Date.now()) / 60000)} min)`);
 let ciclos = 0;
 while (Date.now() < fimPlantao && horaUtc() < ATE_HORA_UTC) {
+  if (!proximoAgendado && fimPlantao - Date.now() < 5 * 60000) await agendarProximo().catch((e) => console.log('não foi possível agendar o próximo plantão'));
   await ler(); ciclos++;
   for (const [k] of [...pendentes.entries()].sort((a, b) => (a[1] < b[1] ? -1 : 1))) {
     const res = await atualizar(k);
