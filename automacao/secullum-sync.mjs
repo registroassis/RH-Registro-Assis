@@ -140,7 +140,7 @@ let ok = 0, semFuncionario = 0, erro = 0;
 const ehParcial = (a) => Number(a.horas) > 0 && !Number(a.dias);
 let manuais = 0;
 for (const a of candidatos) {
-  if (ehParcial(a)) { manuais++; enviados[a.id] = { status: 'manual', em: agora }; continue; }
+  if (ehParcial(a)) { manuais++; enviados[a.id] = { status: 'manual', em: new Date().toISOString() }; continue; }
   const cb = colabPorId.get(a.colaboradorId); const f = cb ? acharFunc(cb, porFolha, porNome, porPN) : null;
   if (!f || (!f.cpf && !f.pis)) { semFuncionario++; continue; }
   const corpo = { dataInclusao: new Date().toISOString().slice(0, 10), inicio: a.dataInicial, fim: a.dataFinal, motivo: montarMotivo(a), justificativaNome: JUSTIFICATIVA };
