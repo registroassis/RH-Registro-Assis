@@ -200,6 +200,17 @@ if (process.env.HORAS_DIAG === '1') {
   console.log('diag-just: dias lidos=' + dias + '; dias com valor em Ajuste=' + comAjuste + '; JustPa (mascarado, contagem)=' + JSON.stringify(cont));
   process.exit(0);
 }
+// ---- conferência de uma pessoa: compara o saldo calculado com o valor certo SEM mostrar o valor (só o hash) ----
+if (process.env.HORAS_CONF) {
+  const [parte, hashEsperado] = process.env.HORAS_CONF.split('|');
+  const alvo = [...porCod.entries()].find(([, c]) => nn(c.nome).includes(nn(parte)));
+  if (!alvo) { console.log('conferência: pessoa não encontrada'); process.exit(0); }
+  ctl = {}; const res = await atualizar(alvo[0]);
+  const d = DRY ? null : (await db.collection('horas_saldos').doc(alvo[0]).get()).data();
+  const saldoGravado = (d?.itens?.[0]?.valor || '');
+  console.log(`conferência: resultado=${res}; saldo gravado == valor certo: ${createHash('sha256').update(saldoGravado).digest('hex') === hashEsperado}; período termina em ontem: ${d?.ate === iso(new Date(hoje.getTime() - 86400000))}; tem saldo: ${!!saldoGravado}`);
+  process.exit(0);
+}
 // ---- plantão: atende pedidos assim que chegam (checa a cada 15 s) ----
 const Timestamp = admin.firestore.Timestamp;
 const saldos = new Map((await db.collection('horas_saldos').get()).docs.map((d) => [d.id, d.data().vm === 2 ? d.data().atualizadoEm || '' : '']));
