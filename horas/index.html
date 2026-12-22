@@ -110,9 +110,10 @@ async function telaSaldo(u) {
   let pedidoEm = 0, dados = null;
   const desenhar = () => {
     const d = dados, esperando = pedidoEm && (!d || new Date(d.atualizadoEm).getTime() < pedidoEm - 60000);
-    $('#atz').disabled = !!esperando;
-    $('#msg').innerHTML = esperando ? '<div class="okmsg" style="background:#E1EAF3;color:#1B4F91">⏳ Atualizando o seu saldo… leva uns 30 segundos.</div>' : '';
-    if (!d || d.vm !== 2) { $('#sd').innerHTML = esperando ? '' : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Toque em “Atualizar agora”.</div></div>'; return; }
+    const limite = d && d.limiteEm && Date.now() - new Date(d.limiteEm).getTime() < 3600000 && (!d.atualizadoEm || d.limiteEm > d.atualizadoEm);
+    $('#atz').disabled = !!esperando && !limite;
+    $('#msg').innerHTML = limite ? '<div class="alert"><b>Limite de consultas atingido</b><div class="hint">Muitos colaboradores consultaram ao mesmo tempo. Aguarde 1 hora e toque em “Atualizar agora” de novo.</div></div>' : esperando ? '<div class="okmsg" style="background:#E1EAF3;color:#1B4F91">⏳ Atualizando o seu saldo… leva uns 30 segundos.</div>' : '';
+    if (!d || d.vm !== 2) { $('#sd').innerHTML = (esperando || limite) ? '' : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Toque em “Atualizar agora”.</div></div>'; return; }
     const sal = (d.itens || []).filter((i) => /saldo/i.test(i.rotulo));
     $('#sd').outerHTML = '<div id="sd">' + (sal.length ? sal.map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) && /[1-9]/.test(i.valor) ? 'neg' : /[1-9]/.test(i.valor) ? 'pos' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Fale com o RH.</div></div>')
       + ((d.ocorrencias || []).length ? `<div class="alert"><b>Batidas erradas</b><ul>${d.ocorrencias.map((o) => `<li>${br(o.data)} — ${o.tipo === 'falta' ? 'sem batidas no dia' : 'atraso: ' + (/[1-9]/.test(o.valor || '') ? esc(o.valor) : 'batida incompleta')}</li>`).join('')}</ul><div class="hint">Em caso de dúvida ou justificativa, fale com o RH.</div></div>` : '<div class="okmsg">✔ Batidas certas. Nenhum dia com batida errada no período.</div>')

@@ -244,12 +244,16 @@ async function agendarProximo() {
 }
 console.log(`plantão iniciado (até ${Math.round((fimPlantao - Date.now()) / 60000)} min)`);
 let ciclos = 0;
+const avisados = new Set();
 while (Date.now() < fimPlantao && horaUtc() < ATE_HORA_UTC) {
   if (!proximoAgendado && fimPlantao - Date.now() < 5 * 60000) await agendarProximo().catch((e) => console.log('não foi possível agendar o próximo plantão'));
   await ler(); ciclos++;
   for (const [k] of [...pendentes.entries()].sort((a, b) => (a[1] < b[1] ? -1 : 1))) {
     const res = await atualizar(k);
-    if (res === 'limite') break; // tenta de novo no próximo ciclo (quando a hora virar)
+    if (res === 'limite') { // avisa quem está esperando e tenta de novo quando a hora virar
+      if (!DRY) for (const [kk] of pendentes) { const m = `${kk}|${new Date().toISOString().slice(0, 13)}`; if (!avisados.has(m)) { avisados.add(m); await db.collection('horas_saldos').doc(kk).set({ limiteEm: new Date().toISOString() }, { merge: true }); } }
+      break;
+    }
     pendentes.delete(k); saldos.set(k, new Date().toISOString());
     if (res === 'ok') ok++; else if (res === 'sem') sem++; else erro++;
   }
