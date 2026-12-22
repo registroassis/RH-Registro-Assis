@@ -215,6 +215,12 @@ if (process.env.HORAS_CONF) {
 if (process.env.HORAS_TESTE === '1') {
   const cont = { ok: 0, sem: 0, erro: 0, limite: 0 };
   for (const k of porCod.keys()) { const r = await atualizar(k); cont[r]++; await dormir(300); }
+  // quem ficou sem ligação: só o código (hash) e o formato do nome, sem revelar nomes
+  const ligados = new Set(); const sem = [];
+  for (const [k, c] of porCod) { const f = acharFunc(c, porFolha, porNome, porPN); if (f) ligados.add(f.nome); else sem.push(k); }
+  const forma = (n) => String(n).split(/\s+/).map((w) => w[0] + '.'.repeat(Math.max(0, w.length - 1))).join(' ');
+  const livres = [...porNome.values()].filter((r) => !ligados.has(r.nome)).map((r) => forma(r.nome));
+  console.log(`sem ligação no RH (cod): ${sem.join(',')}; funcionários ativos do Secullum sem ligação (formato): ${livres.join(' | ')}`);
   console.log(`teste geral: colaboradores=${porCod.size}; ok=${cont.ok}; sem cadastro no Secullum=${cont.sem}; erro=${cont.erro}; limite=${cont.limite}; com saldo=${comSaldo}; colaboradores com batida/falta apontada=${nOc > 0 ? 'sim' : 'não'} (total de dias apontados=${nOc}); consultas usadas nesta hora=${ctl.n}`);
   process.exit(0);
 }
