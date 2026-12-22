@@ -70,7 +70,9 @@ const colabs = ((await db.collection('rhu').doc('colaboradores').get()).data()?.
 console.log(`colaboradores ativos com matrícula: ${colabs.length}`);
 
 // período: de 26 do mês anterior até 25 deste mês (máx. 1 mês), limitado a hoje
-const hoje = new Date(); const iso = (d) => d.toISOString().slice(0, 10);
+// "hoje" pelo relógio de Brasília (não UTC), para o corte do dia anterior não virar antes da meia-noite daqui
+const hoje = (() => { const [y, m, d] = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' }).split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); })();
+const iso = (d) => d.toISOString().slice(0, 10);
 let ini = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), 26));
 if (hoje.getUTCDate() < 26) ini = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - 1, 26));
 let fim = new Date(Date.UTC(ini.getUTCFullYear(), ini.getUTCMonth() + 1, 25));
