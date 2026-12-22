@@ -25,7 +25,7 @@ permissions:
   actions: write
   contents: read
 concurrency:
-  group: horas-sync
+  group: horas-sync-${{ inputs.teste != '' && 'teste' || 'plantao' }}
   cancel-in-progress: false
 jobs:
   plantao:
