@@ -179,6 +179,25 @@ async function atualizar(k) {
   return 'ok';
 }
 
+// ---- diagnóstico agregado (só contagens): que justificativas aparecem nos dias do cartão ponto ----
+if (process.env.HORAS_DIAG === '1') {
+  const cont = {}, colsJust = new Set(); let dias = 0, comAjuste = 0, afast = 0;
+  for (const [k, c] of porCod) {
+    const f = acharFunc(c, porFolha, porNome, porPN); if (!f) continue;
+    const corpo = { dataInicial: iso(ini), dataFinal: iso(fim) }; if (f.cpf) corpo.funcionarioCpf = f.cpf; else corpo.funcionarioPis = f.pis;
+    const r = await fetch(`${API}/Calcular`, { method: 'POST', headers: { ...H(banco), 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+    if (!r.ok) continue; const rj = await r.json();
+    const cols = (rj.colunas || rj.Colunas || []).map((x) => (typeof x === 'string' ? x : x.nome ?? x.titulo ?? x.descricao ?? x.cabecalho ?? ''));
+    cols.forEach((n) => { if (/just|abono|ajus|afast|obs/i.test(n)) colsJust.add(n); });
+    const iJ = cols.findIndex((x) => /justpa/i.test(x)), iA = cols.findIndex((x) => x === 'Ajuste');
+    for (const l of (rj.linhas || rj.Linhas || [])) { dias++; const cc = celulas(l, cols);
+      if (iJ >= 0 && cc[iJ]) cont[cc[iJ].replace(/\d/g, '9')] = (cont[cc[iJ].replace(/\d/g, '9')] || 0) + 1;
+      if (iA >= 0 && cc[iA]) comAjuste++; }
+  }
+  console.log('diag-just: colunas relacionadas: ' + [...colsJust].join(' | '));
+  console.log('diag-just: dias lidos=' + dias + '; dias com valor em Ajuste=' + comAjuste + '; JustPa (mascarado, contagem)=' + JSON.stringify(cont));
+  process.exit(0);
+}
 // ---- plantão: atende pedidos assim que chegam (checa a cada 15 s) ----
 const Timestamp = admin.firestore.Timestamp;
 const saldos = new Map((await db.collection('horas_saldos').get()).docs.map((d) => [d.id, d.data().vm === 2 ? d.data().atualizadoEm || '' : '']));

@@ -9,6 +9,10 @@ on:
         description: 'Quantos minutos ficar de plantão'
         required: false
         default: '5'
+      diag:
+        description: 'Diagnóstico agregado (deixe vazio)'
+        required: false
+        default: ''
 concurrency:
   group: horas-sync
   cancel-in-progress: false
@@ -29,4 +33,5 @@ jobs:
           SECULLUM_EMAIL: ${{ secrets.SECULLUM_EMAIL }}
           SECULLUM_SENHA: ${{ secrets.SECULLUM_SENHA }}
           DRY_RUN: ${{ vars.HORAS_DRY_RUN || 'true' }}
+          HORAS_DIAG: ${{ github.event.inputs.diag }}
           HORAS_MINUTOS: ${{ github.event.inputs.minutos || '55' }}
