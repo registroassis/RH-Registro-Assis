@@ -211,6 +211,13 @@ if (process.env.HORAS_CONF) {
   console.log(`conferência: resultado=${res}; saldo gravado == valor certo: ${createHash('sha256').update(saldoGravado).digest('hex') === hashEsperado}; período termina em ontem: ${d?.ate === iso(new Date(hoje.getTime() - 86400000))}; tem saldo: ${!!saldoGravado}`);
   process.exit(0);
 }
+// ---- teste geral: atualiza todos uma vez e mostra só contagens (sem nomes nem valores) ----
+if (process.env.HORAS_TESTE === '1') {
+  const cont = { ok: 0, sem: 0, erro: 0, limite: 0 };
+  for (const k of porCod.keys()) { const r = await atualizar(k); cont[r]++; await dormir(300); }
+  console.log(`teste geral: colaboradores=${porCod.size}; ok=${cont.ok}; sem cadastro no Secullum=${cont.sem}; erro=${cont.erro}; limite=${cont.limite}; com saldo=${comSaldo}; colaboradores com batida/falta apontada=${nOc > 0 ? 'sim' : 'não'} (total de dias apontados=${nOc}); consultas usadas nesta hora=${ctl.n}`);
+  process.exit(0);
+}
 // ---- plantão: atende pedidos assim que chegam (checa a cada 15 s) ----
 const Timestamp = admin.firestore.Timestamp;
 const saldos = new Map((await db.collection('horas_saldos').get()).docs.map((d) => [d.id, d.data().vm === 2 ? d.data().atualizadoEm || '' : '']));

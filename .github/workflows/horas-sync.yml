@@ -13,6 +13,10 @@ on:
         description: 'Conferência (deixe vazio)'
         required: false
         default: ''
+      teste:
+        description: 'teste geral'
+        required: false
+        default: ''
       diag:
         description: 'Diagnóstico agregado (deixe vazio)'
         required: false
@@ -42,5 +46,6 @@ jobs:
           DRY_RUN: ${{ vars.HORAS_DRY_RUN || 'true' }}
           HORAS_CONF: ${{ github.event.inputs.conf }}
           GITHUB_TOKEN: ${{ github.token }}
+          HORAS_TESTE: ${{ inputs.teste }}
           HORAS_DIAG: ${{ github.event.inputs.diag }}
           HORAS_MINUTOS: ${{ github.event.inputs.minutos || '55' }}
