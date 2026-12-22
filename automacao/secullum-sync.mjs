@@ -119,7 +119,7 @@ const candidatos = atestados.filter((a) =>
   a && a.id && a.dataInicial && a.dataFinal &&
   a.lancadoPor !== 'Importação Cartão Ponto' &&
   String(a.lancadoEm || '').slice(0, 10) >= DESDE &&
-  !(enviados[a.id] && enviados[a.id].status === 'ok'));
+  !(enviados[a.id] && (enviados[a.id].status === 'ok' || enviados[a.id].status === 'manual')));
 console.log(`atestados no RH: ${atestados.length}; novos a enviar (desde ${DESDE}): ${candidatos.length}`);
 
 
@@ -136,7 +136,11 @@ function montarMotivo(a) {
 }
 
 let ok = 0, semFuncionario = 0, erro = 0;
+// Atestado de algumas horas = "Ajuste Parcial" no Secullum, que a API deles não oferece: fica para lançar à mão.
+const ehParcial = (a) => Number(a.horas) > 0 && !Number(a.dias);
+let manuais = 0;
 for (const a of candidatos) {
+  if (ehParcial(a)) { manuais++; enviados[a.id] = { status: 'manual', em: agora }; continue; }
   const cb = colabPorId.get(a.colaboradorId); const f = cb ? acharFunc(cb, porFolha, porNome, porPN) : null;
   if (!f || (!f.cpf && !f.pis)) { semFuncionario++; continue; }
   const corpo = { dataInclusao: new Date().toISOString().slice(0, 10), inicio: a.dataInicial, fim: a.dataFinal, motivo: montarMotivo(a), justificativaNome: JUSTIFICATIVA };
@@ -149,6 +153,7 @@ for (const a of candidatos) {
   if (r.ok) { ok++; enviados[a.id] = { status: 'ok', em: agora }; }
   else { erro++; const corpoErro = (await r.text().catch(() => '')).replace(/\d/g, '9').replace(/[A-Za-zÀ-ú]{4,}\s+[A-Za-zÀ-ú]{2,}\s+[A-Za-zÀ-ú]{3,}/g, '…').slice(0, 300); console.log(`erro HTTP ${r.status} ao enviar atestado: ${corpoErro}`); enviados[a.id] = { status: 'erro', http: r.status, em: agora }; }
 }
+console.log(`atestados de algumas horas (lançar o Ajuste Parcial à mão no Secullum): ${manuais}`);
 if (!DRY && candidatos.length) await marcRef.set({ enviados }, { merge: true });
 
 console.log(`${DRY ? 'TESTE (nada foi enviado). ' : ''}prontos/enviados: ${ok}; sem funcionário correspondente: ${semFuncionario}; com erro: ${erro}`);
