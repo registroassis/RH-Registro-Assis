@@ -117,7 +117,7 @@ async function telaSaldo(u) {
     const sal = (d.itens || []).filter((i) => /saldo/i.test(i.rotulo));
     $('#sd').outerHTML = '<div id="sd">' + (sal.length ? sal.map((i) => `<div class="big"><div class="l">${esc(i.rotulo)}</div><div class="v ${/^-/.test(i.valor) && /[1-9]/.test(i.valor) ? 'neg' : /[1-9]/.test(i.valor) ? 'pos' : ''}">${esc(i.valor || '—')}</div></div>`).join('') : '<div class="alert"><b>Saldo ainda não disponível</b><div class="hint">Fale com o RH.</div></div>')
       + ((d.ocorrencias || []).length ? `<div class="alert"><b>Batidas erradas</b><ul>${d.ocorrencias.map((o) => `<li>${br(o.data)} — ${o.tipo === 'falta' ? 'sem batidas no dia' : 'atraso: ' + (/[1-9]/.test(o.valor || '') ? esc(o.valor) : 'batida incompleta')}</li>`).join('')}</ul><div class="hint">Em caso de dúvida ou justificativa, fale com o RH.</div></div>` : '<div class="okmsg">✔ Batidas certas. Nenhum dia com batida errada no período.</div>')
-      + `<p class="hint">Mesmo valor do Secullum, contando até hoje (${br(d.ate)}); o dia de hoje ainda está em andamento. Período ${br(d.de)} a ${br(d.ate)} · atualizado em ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}.</p></div>`;
+      + `<p class="hint">Posição até ontem (${br(new Date(new Date(d.ate+'T12:00:00').getTime()-86400000).toISOString().slice(0,10))}). Período ${br(d.de)} a ${br(d.ate)} · atualizado em ${new Date(d.atualizadoEm).toLocaleString('pt-BR')}.</p></div>`;
   };
   const pedir = async (manual) => {
     try { await setDoc(doc(db, 'horas_pedidos', k), { em: new Date().toISOString(), ts: serverTimestamp() }); pedidoEm = Date.now(); desenhar();
