@@ -254,7 +254,7 @@ while (Date.now() < fimPlantao && horaUtc() < ATE_HORA_UTC) {
   for (const [k] of [...pendentes.entries()].sort((a, b) => (a[1] < b[1] ? -1 : 1))) {
     const res = await atualizar(k);
     if (res === 'limite') { // avisa quem está esperando e tenta de novo quando a hora virar
-      if (!DRY) for (const [kk] of pendentes) { const m = `${kk}|${new Date().toISOString().slice(0, 13)}`; if (!avisados.has(m)) { avisados.add(m); await db.collection('horas_saldos').doc(kk).set({ limiteEm: new Date().toISOString() }, { merge: true }); } }
+      if (!DRY) for (const [kk, tt] of pendentes) { if (tt === '9999-auto') continue; const m = `${kk}|${new Date().toISOString().slice(0, 13)}`; if (!avisados.has(m)) { avisados.add(m); await db.collection('horas_saldos').doc(kk).set({ limiteEm: new Date().toISOString() }, { merge: true }); } }
       break;
     }
     pendentes.delete(k); saldos.set(k, new Date().toISOString());
