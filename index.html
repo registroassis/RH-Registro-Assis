@@ -253,6 +253,32 @@ table.planilha .cel{width:100%;min-width:0;font:inherit;font-size:12px;padding:5
 table.planilha .cel:hover{border-color:var(--line);background:#fff;}
 table.planilha .cel:focus{outline:none;border-color:var(--brass);background:#fff;box-shadow:0 0 0 2px rgba(190,150,40,.18);}
 table.planilha select.cel{appearance:auto;cursor:pointer;}
+
+.grade-bar{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px;}
+.grade-host{position:relative;}
+.grade-scroll{max-height:calc(100vh - 360px);min-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px;background:#fff;}
+table.grade{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12.5px;user-select:none;}
+table.grade th{position:sticky;top:0;z-index:3;background:#eceff4;color:#4a5468;font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.4px;padding:0 6px;height:30px;border-right:1px solid #d9dde6;border-bottom:1px solid #cfd4df;text-align:left;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:sticky;}
+table.grade th.rn{left:0;z-index:5;width:38px;text-align:center;padding:0;cursor:pointer;font-size:11px;color:#6b7387;}
+table.grade tbody th.rn{top:auto;z-index:2;height:30px;background:#eceff4;}
+table.grade th.rn.on{background:#d6e0f0;color:var(--ink);font-weight:700;}
+table.grade th .rs{position:absolute;right:0;top:0;width:6px;height:100%;cursor:col-resize;}
+table.grade th .rs:hover{background:var(--brass);}
+table.grade td{border-right:1px solid #e4e7ee;border-bottom:1px solid #e4e7ee;padding:0 7px;height:30px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:cell;position:relative;background:#fff;scroll-margin:34px 40px;}
+table.grade td.c0{position:sticky;left:38px;z-index:1;font-weight:600;color:var(--ink);box-shadow:1px 0 0 #d9dde6;}
+table.grade td.ro{background:#f6f7f9;color:#4d5568;}
+table.grade td.in{background:#e3ebf6;}
+table.grade td.ac{outline:2px solid var(--brass);outline-offset:-2px;background:#fff;z-index:2;}
+table.grade td.prev{background:#fff4d6;}
+table.grade td .fh{position:absolute;right:0;bottom:0;width:8px;height:8px;background:var(--brass);border:1px solid #fff;cursor:crosshair;z-index:3;}
+table.grade td .ed{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;border:2px solid var(--brass);padding:0 6px;font:inherit;background:#fff;color:var(--ink);outline:none;}
+table.grade td.vazio{padding:28px;text-align:center;color:#6b7387;cursor:default;white-space:normal;}
+table.grade .selo{white-space:nowrap;}
+.grade-host .cap{position:absolute;left:-9999px;top:0;width:10px;height:10px;opacity:0;}
+.grade-status{font-size:11.5px;color:#6b7387;padding:5px 2px 0;}
+.grade-menu{position:fixed;z-index:9999;background:#fff;border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.18);min-width:200px;padding:4px 0;font-size:13px;}
+.grade-menu div{padding:8px 14px;cursor:pointer;}
+.grade-menu div:hover{background:#eef2f8;}
 </style>
 </head>
 <body>
@@ -2399,6 +2425,7 @@ function viewDashboard(){
     <div class="card stat-card accent-warning clickable" onclick="navigate('exames')"><div class="label">Exames a renovar</div><div class="value">${(S.examesOcup||[]).filter(e=>['vencido','agendar','proximo'].includes(situacaoExame(e).k)).length}</div><div class="sub">vencidos ou perto de vencer</div></div>
     <div class="card stat-card accent-warning clickable" onclick="navigate('uniformes')"><div class="label">Uniformes a renovar</div><div class="value">${(S.uniformes||[]).filter(u=>['vencido','proximo'].includes(situacaoUniforme(u).k)).length}</div><div class="sub">vencidos ou perto de vencer</div></div>
   </div>
+  ${painelVencimentosDash()}
 
   <div class="card card-pad" style="margin-bottom:16px;" id="dash-ferias-hoje">
     <div class="section-head" style="margin-bottom:10px;"><h3 style="font-size:15px;">🏖 Quem está de férias hoje (${fmtD(parseD(hoje))})</h3><span class="small muted">Atualiza sozinho conforme a data</span></div>
@@ -4754,6 +4781,7 @@ function confirmarImportacao(){
 function renderContentOnly(){
   const c = q('#content');
   if(c) c.innerHTML = routeBody();
+  montarGrades();
   refreshSidebarBadges();
   if(ROUTE.view==='configuracoes' && CONFIG_TAB==='importar') initImportListener();
 }
@@ -4807,6 +4835,7 @@ function render(){
     ROUTE = CUR.colaboradorId? {view:'colaborador-ficha', params:{id:CUR.colaboradorId}} : {view:'ferias-periodos', params:{}};
   }
   renderShell(routeBody());
+  montarGrades();
   if(ROUTE.view==='configuracoes' && CONFIG_TAB==='importar') initImportListener();
 }
 
@@ -5082,42 +5111,21 @@ function cartoesResumo(c, tipo){
 
 // ---------------- Exames ocupacionais ----------------
 function viewExames(){
-  const todos = S.examesOcup||[];
-  let list = todos.map(e=>({e, s:situacaoExame(e)}));
-  if(EXAMES_FILTER.situacao) list = list.filter(x=>x.s.k===EXAMES_FILTER.situacao);
-  if(EXAMES_FILTER.busca) list = list.filter(x=>nomeSemAcento(nomeDoItem(x.e)).join(' ').includes(nomeSemAcento(EXAMES_FILTER.busca).join(' ')));
-  list.sort((a,b)=> EXAMES_FILTER.ordem==='venc' ? a.s.ord-b.s.ord : nomeDoItem(a.e).localeCompare(nomeDoItem(b.e),'pt-BR'));
-  const cont = resumoSituacoes(todos, situacaoExame);
+  const cont = resumoSituacoes(S.examesOcup||[], situacaoExame);
   return `
   <div class="section-head">
     <div><h2>Exames ocupacionais</h2><div class="section-desc">Controle do exame periódico (PCMSO) de cada colaborador. O exame vale 365 dias; o aviso para agendar começa ${diasAlertaExames()} dias antes.</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn" onclick="escolherPlanilha('ex')">Importar planilha</button><button class="btn btn-primary" onclick="abrirFormExame()">+ Incluir funcionário</button></div>
   </div>
-  ${cartoesResumo(cont,'ex')}
+  <div id="cartoes-ex">${cartoesResumo(cont,'ex')}</div>
   <div class="filters-bar">
-    <div class="field"><label>Buscar</label><input value="${esc(EXAMES_FILTER.busca)}" placeholder="Nome" id="ex-busca" oninput="EXAMES_FILTER.busca=this.value;renderContentOnly();focoBusca('ex-busca')"></div>
-    <div class="field"><label>Situação</label><select onchange="EXAMES_FILTER.situacao=this.value;renderContentOnly()">${SIT_FILTROS.map(([v,l])=>`<option value="${v}" ${EXAMES_FILTER.situacao===v?'selected':''}>${l}</option>`).join('')}</select></div>
-    <div class="field"><label>Ordenar por</label><select onchange="EXAMES_FILTER.ordem=this.value;renderContentOnly()"><option value="nome" ${EXAMES_FILTER.ordem==='nome'?'selected':''}>Nome</option><option value="venc" ${EXAMES_FILTER.ordem==='venc'?'selected':''}>Vencimento mais próximo</option></select></div>
+    <div class="field"><label>Buscar</label><input value="${esc(EXAMES_FILTER.busca)}" placeholder="Nome" id="ex-busca" oninput="EXAMES_FILTER.busca=this.value;gradeFiltrar('ex')"></div>
+    <div class="field"><label>Situação</label><select onchange="EXAMES_FILTER.situacao=this.value;gradeFiltrar('ex')">${SIT_FILTROS.map(([v,l])=>`<option value="${v}" ${EXAMES_FILTER.situacao===v?'selected':''}>${l}</option>`).join('')}</select></div>
     <div class="field"><label>Avisar com antecedência de</label><select onchange="S.config.diasAlertaExames=Number(this.value);persist();render()">${[15,30,45,60,90].map(n=>`<option value="${n}" ${diasAlertaExames()===n?'selected':''}>${n} dias</option>`).join('')}</select></div>
-    <button class="btn btn-sm" onclick="exportCSV(examesParaCSV(),'exames-ocupacionais.csv')">Exportar CSV</button>
   </div>
-  <div class="card"><div class="table-wrap"><table class="planilha" style="table-layout:fixed;width:100%;"><colgroup><col style="width:17%"><col style="width:15%"><col style="width:10%"><col style="width:13%"><col style="width:8%"><col style="width:14%"><col style="width:8%"><col style="width:12%"><col style="width:3%"></colgroup>
-    <thead><tr><th>Colaborador</th><th>Cargo</th><th>Tipo</th><th>Realizado em</th><th>Vence em</th><th>Situação</th><th>ASO</th><th>Observações</th><th></th></tr></thead>
-    <tbody>${list.map(({e,s})=>{
-      const cargos = EXAME_CARGOS.includes(e.cargo)||!e.cargo ? EXAME_CARGOS : [...EXAME_CARGOS, e.cargo];
-      const tipos = EXAME_TIPOS.includes(e.tipo)||!e.tipo ? EXAME_TIPOS : [...EXAME_TIPOS, e.tipo];
-      return `<tr>
-      <td class="name-cell">${e.colaboradorId && S.colaboradores.find(c=>c.id===e.colaboradorId) ? esc(nomeDoItem(e)) : `<input class="cel" value="${esc(e.nome||'')}" onchange="editarCelula('ex','${e.id}','nome',this.value)">`}</td>
-      <td><select class="cel" onchange="editarCelula('ex','${e.id}','cargo',this.value)"><option value="">—</option>${cargos.map(c=>`<option ${e.cargo===c?'selected':''}>${esc(c)}</option>`).join('')}</select></td>
-      <td><select class="cel" onchange="editarCelula('ex','${e.id}','tipo',this.value)">${tipos.map(t=>`<option ${e.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}</select></td>
-      <td><input class="cel" type="date" value="${e.dataRealizacao||''}" onchange="editarCelula('ex','${e.id}','dataRealizacao',this.value)"></td>
-      <td>${s.venc?fmtD(s.venc):'—'}</td><td>${seloSit(s)}</td>
-      <td><select class="cel" onchange="editarCelula('ex','${e.id}','aso',this.value)"><option value="">—</option>${EXAME_ASO.map(t=>`<option ${e.aso===t?'selected':''}>${t}</option>`).join('')}</select></td>
-      <td><input class="cel" value="${esc(e.obs||'')}" placeholder="—" onchange="editarCelula('ex','${e.id}','obs',this.value)"></td>
-      <td><button class="btn btn-sm btn-ghost" style="color:var(--danger);" title="Remover da lista" onclick="excluirExame('${e.id}')">✕</button></td>
-    </tr>`;}).join('') || `<tr><td colspan="9"><div class="empty-state">Nenhum funcionário nesta lista. Use <b>Importar planilha</b> ou <b>+ Incluir funcionário</b>.</div></td></tr>`}</tbody>
-  </table></div></div>
-  <p class="small muted" style="margin-top:8px;">Clique direto nas células para alterar, como no Excel. Tudo é salvo sozinho.</p>`;
+  ${gradeBarra('ex')}
+  <div id="grade-ex" class="grade-host"></div>
+  ${GRADE_DICAS}`;
 }
 function examesParaCSV(){
   const rows = [['Colaborador','Cargo','Tipo','Realizado em','Vence em','Situação','ASO','Observações']];
@@ -5179,36 +5187,21 @@ function excluirExame(id){
 
 // ---------------- Uniformes ----------------
 function viewUniformes(){
-  const todos = S.uniformes||[];
-  let list = todos.map(u=>({u, s:situacaoUniforme(u)}));
-  if(UNIF_FILTER.situacao) list = list.filter(x=>x.s.k===UNIF_FILTER.situacao);
-  if(UNIF_FILTER.busca) list = list.filter(x=>nomeSemAcento(nomeDoItem(x.u)).join(' ').includes(nomeSemAcento(UNIF_FILTER.busca).join(' ')));
-  list.sort((a,b)=> UNIF_FILTER.ordem==='venc' ? a.s.ord-b.s.ord : nomeDoItem(a.u).localeCompare(nomeDoItem(b.u),'pt-BR'));
-  const cont = resumoSituacoes(todos, situacaoUniforme);
+  const cont = resumoSituacoes(S.uniformes||[], situacaoUniforme);
   return `
   <div class="section-head">
     <div><h2>Uniformes</h2><div class="section-desc">Os uniformes são renovados a cada 1 ano. O aviso aparece ${diasAlertaUniformes()} dias antes do vencimento, para dar tempo de programar a renovação.</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn" onclick="escolherPlanilha('un')">Importar planilha</button><button class="btn btn-primary" onclick="abrirFormUniforme()">+ Incluir funcionário</button></div>
   </div>
-  ${cartoesResumo(cont,'un')}
+  <div id="cartoes-un">${cartoesResumo(cont,'un')}</div>
   <div class="filters-bar">
-    <div class="field"><label>Buscar</label><input value="${esc(UNIF_FILTER.busca)}" placeholder="Nome" id="un-busca" oninput="UNIF_FILTER.busca=this.value;renderContentOnly();focoBusca('un-busca')"></div>
-    <div class="field"><label>Situação</label><select onchange="UNIF_FILTER.situacao=this.value;renderContentOnly()">${SIT_FILTROS.filter(([v])=>v!=='agendar').map(([v,l])=>`<option value="${v}" ${UNIF_FILTER.situacao===v?'selected':''}>${l==='Vence em até 90 dias'?'Renova em até 90 dias':l}</option>`).join('')}</select></div>
-    <div class="field"><label>Ordenar por</label><select onchange="UNIF_FILTER.ordem=this.value;renderContentOnly()"><option value="nome" ${UNIF_FILTER.ordem==='nome'?'selected':''}>Nome</option><option value="venc" ${UNIF_FILTER.ordem==='venc'?'selected':''}>Vencimento mais próximo</option></select></div>
+    <div class="field"><label>Buscar</label><input value="${esc(UNIF_FILTER.busca)}" placeholder="Nome" id="un-busca" oninput="UNIF_FILTER.busca=this.value;gradeFiltrar('un')"></div>
+    <div class="field"><label>Situação</label><select onchange="UNIF_FILTER.situacao=this.value;gradeFiltrar('un')">${SIT_FILTROS.filter(([v])=>v!=='agendar').map(([v,l])=>`<option value="${v}" ${UNIF_FILTER.situacao===v?'selected':''}>${l==='Vence em até 90 dias'?'Renova em até 90 dias':l}</option>`).join('')}</select></div>
     <div class="field"><label>Avisar com antecedência de</label><select onchange="S.config.diasAlertaUniformes=Number(this.value);persist();render()">${[30,45,60,90].map(n=>`<option value="${n}" ${diasAlertaUniformes()===n?'selected':''}>${n} dias</option>`).join('')}</select></div>
-    <button class="btn btn-sm" onclick="exportCSV(uniformesParaCSV(),'uniformes.csv')">Exportar CSV</button>
   </div>
-  <div class="card"><div class="table-wrap"><table class="planilha" style="table-layout:fixed;width:100%;"><colgroup><col style="width:30%"><col style="width:13%"><col style="width:17%"><col style="width:14%"><col style="width:14%"><col style="width:12%"></colgroup>
-    <thead><tr><th>Colaborador</th><th>Grupo</th><th>Última renovação</th><th>Próxima renovação</th><th>Situação</th><th></th></tr></thead>
-    <tbody>${list.map(({u,s})=>`<tr>
-      <td class="name-cell">${u.colaboradorId && S.colaboradores.find(c=>c.id===u.colaboradorId) ? esc(nomeDoItem(u)) : `<input class="cel" value="${esc(u.nome||'')}" onchange="editarCelula('un','${u.id}','nome',this.value)">`}</td>
-      <td><select class="cel" onchange="editarCelula('un','${u.id}','grupo',this.value)">${['Colaborador','Estagiário'].map(t=>`<option ${(u.grupo||'Colaborador')===t?'selected':''}>${t}</option>`).join('')}</select></td>
-      <td><input class="cel" type="date" value="${u.ultimaRenovacao||''}" onchange="editarCelula('un','${u.id}','ultimaRenovacao',this.value)"></td>
-      <td>${s.venc?fmtD(s.venc):'—'}</td><td>${seloSit(s)}</td>
-      <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary" title="Marca a renovação com a data de hoje" onclick="renovarUniforme('${u.id}')">Renovado</button> <button class="btn btn-sm btn-ghost" style="color:var(--danger);" title="Remover da lista" onclick="excluirUniforme('${u.id}')">✕</button></td>
-    </tr>`).join('') || `<tr><td colspan="6"><div class="empty-state">Nenhum funcionário nesta lista. Use <b>Importar planilha</b> ou <b>+ Incluir funcionário</b>.</div></td></tr>`}</tbody>
-  </table></div></div>
-  <p class="small muted" style="margin-top:8px;">Clique direto nas células para alterar, como no Excel. Tudo é salvo sozinho.</p>`;
+  ${gradeBarra('un')}
+  <div id="grade-un" class="grade-host"></div>
+  ${GRADE_DICAS}`;
 }
 function uniformesParaCSV(){
   const rows = [['Colaborador','Grupo','Última renovação','Próxima renovação','Situação']];
@@ -5252,6 +5245,396 @@ function excluirUniforme(id){
     S.uniformes = S.uniformes.filter(x=>x.id!==id); logAudit('remocao','uniforme',`Removeu ${nomeDoItem(u)} da lista de uniformes`);
     persist(); render(); toast('Removido da lista.');
   }, {confirmLabel:'Remover'});
+}
+
+// ===================== PLANILHA ESTILO EXCEL (usada em Exames ocupacionais e Uniformes) =====================
+// Setas/Tab/Enter movem · F2 ou duplo clique edita · digitar já edita · Ctrl+C/X/V copiam e colam vários campos (inclusive do Excel)
+// Ctrl+Z/Ctrl+Y desfazem/refazem · Ctrl+D preenche para baixo · quadradinho do canto arrasta para copiar para baixo
+// clique no título ordena · clique no número da linha seleciona a linha · Delete limpa · arraste a borda do título para mudar a largura
+const GRADES = {};
+function dataParaBR(iso){ if(!iso) return ''; const [y,m,d]=String(iso).split('-'); return d+'/'+m+'/'+y; }
+function dataDeTexto(t){ // devolve 'AAAA-MM-DD', '' (vazio) ou null (inválida)
+  t = String(t==null?'':t).trim(); if(!t) return '';
+  let y,mo,d,m;
+  if((m=t.match(/^(\d{4})-(\d{2})-(\d{2})$/))){ y=+m[1]; mo=+m[2]; d=+m[3]; }
+  else if((m=t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2}|\d{4})$/))){ d=+m[1]; mo=+m[2]; y=+m[3]; if(m[3].length===2) y+=2000; }
+  else if((m=t.match(/^(\d{2})(\d{2})(\d{4})$/))){ d=+m[1]; mo=+m[2]; y=+m[3]; }
+  else return null;
+  const dt = new Date(y,mo-1,d);
+  if(dt.getFullYear()!==y || dt.getMonth()!==mo-1 || dt.getDate()!==d || y<1990 || y>2100) return null;
+  return y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+const gradeNorm = (v)=> String(v==null?'':v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function gradeObter(id){ return GRADES[id] || (GRADES[id] = {id, ar:0, ac:0, fr:0, fc:0, base:null, sort:null, undo:[], redo:[], edit:null, drag:null, widths:null, rows:[]}); }
+
+function gradeCols(id){
+  const nome = {key:'nome', label:'Colaborador', pct:19, tipo:'texto',
+    texto:(it)=>nomeDoItem(it), sortVal:(it)=>gradeNorm(nomeDoItem(it)),
+    set:(it,t)=>{ t=String(t).trim(); const c = t? acharColabPorNome(t) : null; it.colaboradorId = c? c.id : null; it.nome = c? c.nome : t; return true; }};
+  const lista = (key,label,pct,opcoes)=>({key,label,pct,tipo:'lista',opcoes,
+    texto:(it)=>it[key]||'', sortVal:(it)=>gradeNorm(it[key]),
+    set:(it,t)=>{ t=String(t).trim(); if(!t){ it[key]=''; return true; } const o = opcoes.find(x=>gradeNorm(x)===gradeNorm(t)); if(!o) return false; it[key]=o; return true; }});
+  const data = (key,label,pct)=>({key,label,pct,tipo:'data',
+    texto:(it)=>dataParaBR(it[key]), sortVal:(it)=>it[key]||'9999',
+    set:(it,t)=>{ const v = dataDeTexto(t); if(v===null) return false; it[key]=v; return true; }});
+  if(id==='ex') return [nome,
+    lista('cargo','Cargo',15,EXAME_CARGOS), lista('tipo','Tipo',11,EXAME_TIPOS), data('dataRealizacao','Realizado em',11),
+    {key:'venc',label:'Vence em',pct:9,tipo:'calc',texto:(it)=>{const s=situacaoExame(it);return s.venc?fmtD(s.venc):'';},sortVal:(it)=>{const s=situacaoExame(it);return s.venc?isoOf(s.venc):'9999';}},
+    {key:'sit',label:'Situação',pct:15,tipo:'calc',html:(it)=>seloSit(situacaoExame(it)),texto:(it)=>situacaoExame(it).txt,sortVal:(it)=>situacaoExame(it).ord},
+    lista('aso','ASO',8,EXAME_ASO),
+    {key:'obs',label:'Observações',pct:12,tipo:'texto',texto:(it)=>it.obs||'',sortVal:(it)=>gradeNorm(it.obs),set:(it,t)=>{it.obs=String(t).trim();return true;}}];
+  return [nome, lista('grupo','Grupo',14,['Colaborador','Estagiário']), data('ultimaRenovacao','Última renovação',19),
+    {key:'venc',label:'Próxima renovação',pct:18,tipo:'calc',texto:(it)=>{const s=situacaoUniforme(it);return s.venc?fmtD(s.venc):'';},sortVal:(it)=>{const s=situacaoUniforme(it);return s.venc?isoOf(s.venc):'9999';}},
+    {key:'sit',label:'Situação',pct:30,tipo:'calc',html:(it)=>seloSit(situacaoUniforme(it)),texto:(it)=>situacaoUniforme(it).txt,sortVal:(it)=>situacaoUniforme(it).ord}];
+}
+function gradeCfg(id){
+  const ex = id==='ex', F = ex? EXAMES_FILTER : UNIF_FILTER, sitFn = ex? situacaoExame : situacaoUniforme;
+  return {
+    ex, cols: gradeCols(id), rotulo: ex? 'exames ocupacionais' : 'uniformes', entidade: ex? 'exame' : 'uniforme',
+    lista: ()=> ex? S.examesOcup : S.uniformes,
+    setLista: (a)=>{ if(ex) S.examesOcup = a; else S.uniformes = a; },
+    novo: ()=> ex? {id:'ex'+Date.now()+Math.random().toString(36).slice(2,5), colaboradorId:null, nome:'', cargo:'', tipo:'Periódico', dataRealizacao:'', aso:'', obs:''}
+                 : {id:'un'+Date.now()+Math.random().toString(36).slice(2,5), colaboradorId:null, nome:'', grupo:'Colaborador', ultimaRenovacao:''},
+    filtrar: (it)=>{ const n = nomeDoItem(it); if(!n) return true;
+      if(F.situacao && sitFn(it).k!==F.situacao) return false;
+      if(F.busca && !gradeNorm(n).includes(gradeNorm(F.busca))) return false; return true; },
+    depois: ()=>{ atualizarCartoes(id); }
+  };
+}
+function gradeRecalc(g){
+  const cfg = g.cfg, lista = cfg.lista(), porId = new Map(lista.map(x=>[x.id,x]));
+  if(!g.base) g.base = lista.slice().sort((a,b)=>nomeDoItem(a).localeCompare(nomeDoItem(b),'pt-BR')).map(x=>x.id);
+  const ord = g.base.filter(i=>porId.has(i)), ja = new Set(ord);
+  lista.forEach(x=>{ if(!ja.has(x.id)) ord.push(x.id); });
+  g.base = ord; g.rows = ord.map(i=>porId.get(i)).filter(cfg.filtrar);
+  const nr = g.rows.length, nc = g.cfg.cols.length;
+  const cl = (v,max)=> Math.max(0, Math.min(max, v));
+  g.ar = cl(g.ar,nr-1); g.fr = cl(g.fr,nr-1); g.ac = cl(g.ac,nc-1); g.fc = cl(g.fc,nc-1);
+}
+const gradeRect = (g)=>({r0:Math.min(g.ar,g.fr), r1:Math.max(g.ar,g.fr), c0:Math.min(g.ac,g.fc), c1:Math.max(g.ac,g.fc)});
+
+function gradeLarguras(g, host){
+  const n = g.cfg.cols.length; let salvo = null;
+  try{ salvo = JSON.parse(localStorage.getItem('grade-w-'+g.id)||'null'); }catch(e){}
+  if(salvo && salvo.length===n) { g.widths = salvo; return; }
+  const total = Math.max(600, (host.clientWidth||1000) - 38 - 4);
+  g.widths = g.cfg.cols.map(c=>Math.floor(total*c.pct/100));
+}
+function gradeHTMLTabela(g){
+  const cfg = g.cfg, cols = cfg.cols, rect = gradeRect(g);
+  const th = cols.map((c,i)=>`<th class="col" data-c="${i}" title="Clique para ordenar">${esc(c.label)}${g.sort&&g.sort.c===i?(g.sort.dir>0?' ▲':' ▼'):''}<span class="rs" data-c="${i}"></span></th>`).join('');
+  const body = g.rows.map((it,r)=>{
+    const tds = cols.map((c,i)=>{
+      const emSel = r>=rect.r0&&r<=rect.r1&&i>=rect.c0&&i<=rect.c1, ativa = r===g.ar&&i===g.ac;
+      const editando = g.edit && g.edit.r===r && g.edit.c===i;
+      let inner;
+      if(editando) inner = gradeEditorHTML(g, c, it);
+      else inner = c.html ? c.html(it) : esc(c.texto(it));
+      const fh = (r===rect.r1 && i===rect.c1 && !editando) ? '<span class="fh"></span>' : '';
+      return `<td class="c${c.tipo==='calc'?' ro':''}${i===0?' c0':''}${emSel?' in':''}${ativa?' ac':''}" data-r="${r}" data-c="${i}" title="${editando?'':esc(c.texto(it))}">${inner}${fh}</td>`;
+    }).join('');
+    const linhaSel = r>=rect.r0&&r<=rect.r1;
+    return `<tr><th class="rn${linhaSel?' on':''}" data-r="${r}">${r+1}</th>${tds}</tr>`;
+  }).join('') || `<tr><td class="vazio" colspan="${cols.length+1}">Nenhum funcionário nesta lista. Use <b>Importar planilha</b>, <b>+ Incluir funcionário</b> ou <b>+ Linha</b>.</td></tr>`;
+  return `<table class="grade" style="width:${g.widths.reduce((a,b)=>a+b,38)}px;"><colgroup><col style="width:38px">${g.widths.map(w=>`<col style="width:${w}px">`).join('')}</colgroup>
+    <thead><tr><th class="rn corner" title="Selecionar tudo"></th>${th}</tr></thead><tbody>${body}</tbody></table>`;
+}
+function gradeEditorHTML(g, c, it){
+  const ini = g.edit.inicial!=null ? g.edit.inicial : c.texto(it);
+  if(c.tipo==='lista') return `<select class="ed">${['',...c.opcoes].map(o=>`<option value="${esc(o)}" ${gradeNorm(o)===gradeNorm(c.texto(it))?'selected':''}>${o||'—'}</option>`).join('')}</select>`;
+  return `<input class="ed" value="${esc(ini)}" ${c.tipo==='data'?'placeholder="dd/mm/aaaa" maxlength="10"':''}>`;
+}
+function gradeDesenhar(g, semFoco){
+  const host = q('#grade-'+g.id); if(!host) return;
+  gradeRecalc(g);
+  let sc = host.querySelector('.grade-scroll'); const st = sc? sc.scrollTop : 0, sl = sc? sc.scrollLeft : 0;
+  if(!g.widths) gradeLarguras(g, host);
+  let area = host.querySelector('.grade-scroll');
+  if(!area){ host.innerHTML = `<div class="grade-scroll"></div><textarea class="cap" aria-label="planilha" tabindex="0"></textarea><div class="grade-status"></div>`; area = host.querySelector('.grade-scroll'); gradeLigar(g, host); }
+  area.innerHTML = gradeHTMLTabela(g); area.scrollTop = st; area.scrollLeft = sl;
+  gradeStatus(g); if(!semFoco) gradeFoco(g, host);
+}
+function gradeStatus(g){
+  const host = q('#grade-'+g.id); if(!host) return; const el = host.querySelector('.grade-status'); if(!el) return;
+  const r = gradeRect(g), n = (r.r1-r.r0+1)*(r.c1-r.c0+1);
+  el.textContent = `${g.rows.length} linha(s)${g.rows.length? ' · '+(n===1?'1 célula selecionada':n+' células selecionadas'):''}${g.undo.length?' · Ctrl+Z desfaz':''}`;
+}
+function gradeFoco(g, host){
+  if(g.edit){ const ed = host.querySelector('.ed'); if(ed){ ed.focus(); if(ed.select && ed.tagName==='INPUT' && !g.edit.fim) ed.select(); if(g.edit.fim && ed.setSelectionRange){ const l=ed.value.length; ed.setSelectionRange(l,l); } } }
+  else { const cap = host.querySelector('.cap'); if(cap) cap.focus({preventScroll:true}); }
+}
+// só reaplica as marcas de seleção (rápido; não recria as células — mantém o duplo clique funcionando)
+function gradeMarcar(g){
+  const host = q('#grade-'+g.id); if(!host) return; const rect = gradeRect(g);
+  host.querySelectorAll('td.c').forEach(td=>{
+    const r=+td.dataset.r, c=+td.dataset.c;
+    td.classList.toggle('in', r>=rect.r0&&r<=rect.r1&&c>=rect.c0&&c<=rect.c1);
+    td.classList.toggle('ac', r===g.ar&&c===g.ac);
+    const fh = td.querySelector('.fh'); const quer = r===rect.r1&&c===rect.c1&&!g.edit;
+    if(quer && !fh){ const s=document.createElement('span'); s.className='fh'; td.appendChild(s); } else if(!quer && fh) fh.remove();
+  });
+  host.querySelectorAll('th.rn[data-r]').forEach(h=>h.classList.toggle('on', +h.dataset.r>=rect.r0 && +h.dataset.r<=rect.r1));
+  gradeStatus(g);
+}
+function gradeVisivel(g){
+  const host = q('#grade-'+g.id); if(!host) return; const td = host.querySelector(`td.c[data-r="${g.fr}"][data-c="${g.fc}"]`); if(td) td.scrollIntoView({block:'nearest', inline:'nearest'});
+}
+function gradeIr(g, r, c, estender){
+  const nr = g.rows.length, nc = g.cfg.cols.length; if(!nr) return;
+  r = Math.max(0,Math.min(nr-1,r)); c = Math.max(0,Math.min(nc-1,c));
+  g.fr = r; g.fc = c; if(!estender){ g.ar = r; g.ac = c; }
+  gradeMarcar(g); gradeVisivel(g);
+}
+// ---- aplicar mudanças (com desfazer) ----
+function gradeAlterar(g, mudancas, rotulo){
+  const lista = g.cfg.lista(), antes = new Map(); let invalidas = 0;
+  mudancas.forEach(({item, col, texto})=>{
+    if(col.tipo==='calc') return;
+    if(!antes.has(item.id)) antes.set(item.id, JSON.stringify(item));
+    if(!col.set(item, texto)) invalidas++;
+  });
+  const ops = [];
+  antes.forEach((snap,id)=>{ const it = lista.find(x=>x.id===id); if(it && JSON.stringify(it)!==snap) ops.push({k:'edit', id, before:JSON.parse(snap), after:JSON.parse(JSON.stringify(it))}); });
+  if(ops.length){ g.undo.push(ops); if(g.undo.length>100) g.undo.shift(); g.redo = []; gradeGravou(g, rotulo||`${ops.length} linha(s) alterada(s)`); }
+  if(invalidas) toast(`${invalidas} valor(es) não aceito(s) foram ignorados (data inválida ou opção que não existe na lista).`, 'danger');
+  gradeDesenhar(g);
+}
+function gradeGravou(g, msg){
+  logAudit('edicao', g.cfg.entidade, `Planilha de ${g.cfg.rotulo}: ${msg}`); persist(); g.cfg.depois();
+}
+function gradeRefazerOps(g, ops, usar){ // usar: 'before' | 'after'
+  const lista = g.cfg.lista();
+  ops.forEach(op=>{
+    if(op.k==='edit'){ const it = lista.find(x=>x.id===op.id); if(it){ Object.keys(it).forEach(k=>delete it[k]); Object.assign(it, JSON.parse(JSON.stringify(op[usar]))); } }
+  });
+}
+function gradeDesfazer(g){
+  const ops = g.undo.pop(); if(!ops){ toast('Nada para desfazer.','warning'); return; }
+  let lista = g.cfg.lista();
+  [...ops].reverse().forEach(op=>{
+    if(op.k==='edit') gradeRefazerOps(g,[op],'before');
+    else if(op.k==='add') g.cfg.setLista(lista = lista.filter(x=>x.id!==op.item.id));
+    else if(op.k==='del'){ const l = g.cfg.lista().slice(); op.itens.slice().sort((a,b)=>a.idx-b.idx).forEach(x=>l.splice(Math.min(x.idx,l.length),0,JSON.parse(JSON.stringify(x.item)))); g.cfg.setLista(l); lista = l; }
+  });
+  g.redo.push(ops); gradeGravou(g,'desfez a última alteração'); gradeDesenhar(g);
+}
+function gradeRefazer(g){
+  const ops = g.redo.pop(); if(!ops){ toast('Nada para refazer.','warning'); return; }
+  ops.forEach(op=>{
+    if(op.k==='edit') gradeRefazerOps(g,[op],'after');
+    else if(op.k==='add'){ const l = g.cfg.lista().slice(); l.push(JSON.parse(JSON.stringify(op.item))); g.cfg.setLista(l); }
+    else if(op.k==='del'){ const ids = new Set(op.itens.map(x=>x.item.id)); g.cfg.setLista(g.cfg.lista().filter(x=>!ids.has(x.id))); }
+  });
+  g.undo.push(ops); gradeGravou(g,'refez a alteração'); gradeDesenhar(g);
+}
+function gradeNovaLinha(g, criarComEdicao){
+  const it = g.cfg.novo(); const l = g.cfg.lista().slice(); l.push(it); g.cfg.setLista(l);
+  g.undo.push([{k:'add', item:JSON.parse(JSON.stringify(it))}]); g.redo = [];
+  gradeGravou(g, 'incluiu uma linha'); gradeRecalc(g);
+  const r = g.rows.findIndex(x=>x.id===it.id); g.ar = g.fr = Math.max(0,r); g.ac = g.fc = 0;
+  gradeDesenhar(g); gradeVisivel(g); if(criarComEdicao) gradeEditar(g, g.ar, 0);
+}
+function gradeExcluirLinhas(g){
+  const rect = gradeRect(g); const itens = g.rows.slice(rect.r0, rect.r1+1); if(!itens.length) return;
+  const nomes = itens.slice(0,3).map(nomeDoItem).map(n=>n||'(linha em branco)').join(', ') + (itens.length>3? ` e mais ${itens.length-3}` : '');
+  confirmAction(`Excluir ${itens.length} linha(s) da lista de ${g.cfg.rotulo}: ${nomes}? (Dá para desfazer com Ctrl+Z.)`, ()=>{
+    const lista = g.cfg.lista(), ids = new Set(itens.map(x=>x.id));
+    const op = {k:'del', itens: lista.map((x,idx)=>ids.has(x.id)?{item:JSON.parse(JSON.stringify(x)), idx}:null).filter(Boolean)};
+    g.cfg.setLista(lista.filter(x=>!ids.has(x.id)));
+    g.undo.push([op]); g.redo = []; gradeGravou(g, `excluiu ${itens.length} linha(s)`);
+    g.fr = g.ar = Math.max(0, rect.r0-1); gradeDesenhar(g);
+  }, {confirmLabel:'Excluir'});
+}
+// ---- edição de célula ----
+function gradeEditar(g, r, c, inicial){
+  const col = g.cfg.cols[c], it = g.rows[r]; if(!it || !col || col.tipo==='calc') return;
+  g.ar = g.fr = r; g.ac = g.fc = c;
+  g.edit = {r, c, inicial: inicial!=null? inicial : null, fim: inicial!=null};
+  gradeDesenhar(g); gradeVisivel(g);
+}
+function gradeConfirmarEdicao(g, mover){ // mover: 'baixo' | 'direita' | 'esquerda' | null
+  if(!g.edit) return; const {r,c} = g.edit; const host = q('#grade-'+g.id); const ed = host && host.querySelector('.ed');
+  const col = g.cfg.cols[c], it = g.rows[r]; const valor = ed? ed.value : null; g.edit = null;
+  if(it && valor!=null && valor !== (g.edit&&0 || col.texto(it)) ) gradeAlterar(g, [{item:it, col, texto:valor}]); else gradeDesenhar(g);
+  if(mover==='baixo') gradeIr(g, r+1, c); else if(mover==='direita') gradeIr(g, r, c+1); else if(mover==='esquerda') gradeIr(g, r, c-1); else gradeIr(g, r, c);
+}
+function gradeCancelarEdicao(g){ if(!g.edit) return; g.edit = null; gradeDesenhar(g); }
+// ---- copiar / colar / limpar / preencher ----
+function gradeTSV(g){
+  const rc = gradeRect(g); const linhas = [];
+  for(let r=rc.r0;r<=rc.r1;r++) linhas.push(g.cfg.cols.slice(rc.c0,rc.c1+1).map(c=>String(c.texto(g.rows[r])).replace(/[\t\r\n]+/g,' ')).join('\t'));
+  return linhas.join('\n');
+}
+function gradeColar(g, texto){
+  if(!texto) return; const linhas = texto.replace(/\r/g,'').split('\n'); if(linhas.length>1 && linhas[linhas.length-1]==='') linhas.pop();
+  const matriz = linhas.map(l=>l.split('\t')); const rc = gradeRect(g), cols = g.cfg.cols;
+  const unico = matriz.length===1 && matriz[0].length===1; const mud = [];
+  const garantirLinha = (r)=>{ while(g.rows.length<=r){ const it = g.cfg.novo(); const l = g.cfg.lista().slice(); l.push(it); g.cfg.setLista(l); novas.push(it); g.base.push(it.id); g.rows.push(it); } };
+  const novas = [];
+  if(unico && (rc.r1>rc.r0 || rc.c1>rc.c0)){
+    for(let r=rc.r0;r<=rc.r1;r++) for(let c=rc.c0;c<=rc.c1;c++) mud.push({item:g.rows[r], col:cols[c], texto:matriz[0][0]});
+  } else {
+    matriz.forEach((linha,i)=>{ const r = rc.r0+i; garantirLinha(r);
+      linha.forEach((t,j)=>{ const c = rc.c0+j; if(c<cols.length) mud.push({item:g.rows[r], col:cols[c], texto:t}); }); });
+  }
+  if(novas.length) g.undo.push(novas.map(it=>({k:'add', item:JSON.parse(JSON.stringify(it))})));
+  const ant = g.undo.length;
+  gradeAlterar(g, mud, `colou ${mud.length} valor(es)`);
+  if(novas.length && g.undo.length===ant){ gradeGravou(g, `incluiu ${novas.length} linha(s)`); } // só linhas novas em branco
+  if(novas.length && g.undo.length>ant){ const ult = g.undo.pop(), add = g.undo.pop(); g.undo.push([...add, ...ult]); }
+  if(!unico){ g.fr = Math.min(g.rows.length-1, rc.r0+matriz.length-1); g.fc = Math.min(cols.length-1, rc.c0+Math.max(...matriz.map(x=>x.length))-1); gradeMarcar(g); }
+}
+function gradeLimpar(g){
+  const rc = gradeRect(g), mud = [];
+  for(let r=rc.r0;r<=rc.r1;r++) for(let c=rc.c0;c<=rc.c1;c++){ const col = g.cfg.cols[c]; if(col.key==='nome') continue; mud.push({item:g.rows[r], col, texto:''}); }
+  if(mud.length) gradeAlterar(g, mud, 'limpou células');
+}
+function gradePreencher(g, ateLinha){ // copia as linhas selecionadas para baixo, até 'ateLinha'
+  const rc = gradeRect(g), h = rc.r1-rc.r0+1, mud = [];
+  const fim = ateLinha==null ? rc.r1 : ateLinha;
+  if(ateLinha==null){ // Ctrl+D: repete a primeira linha da seleção nas demais
+    for(let r=rc.r0+1;r<=rc.r1;r++) for(let c=rc.c0;c<=rc.c1;c++) mud.push({item:g.rows[r], col:g.cfg.cols[c], texto:g.cfg.cols[c].texto(g.rows[rc.r0])});
+  } else {
+    for(let r=rc.r1+1;r<=Math.min(fim,g.rows.length-1);r++) for(let c=rc.c0;c<=rc.c1;c++){ const orig = g.rows[rc.r0 + ((r-rc.r1-1)%h)]; mud.push({item:g.rows[r], col:g.cfg.cols[c], texto:g.cfg.cols[c].texto(orig)}); }
+    g.fr = Math.min(fim, g.rows.length-1);
+  }
+  mud.filter(m=>m.col.key!=='nome'||false);
+  if(mud.length) gradeAlterar(g, mud.filter(m=>m.col.key!=='nome'), 'preencheu para baixo');
+}
+function gradeOrdenar(g, c){
+  const col = g.cfg.cols[c]; const dir = g.sort && g.sort.c===c ? -g.sort.dir : 1; g.sort = {c, dir};
+  const lista = g.cfg.lista().slice();
+  lista.sort((a,b)=>{ const x = col.sortVal(a), y = col.sortVal(b); return (x<y?-1:x>y?1:0)*dir || nomeDoItem(a).localeCompare(nomeDoItem(b),'pt-BR'); });
+  g.base = lista.map(x=>x.id); gradeDesenhar(g);
+}
+// ---- eventos ----
+function gradeLigar(g, host){
+  const cap = host.querySelector('.cap'), area = host.querySelector('.grade-scroll');
+  const celula = (e)=> e.target.closest && e.target.closest('td.c');
+  area.addEventListener('mousedown', (e)=>{
+    if(e.button===2){ const td = celula(e); if(td){ const r=+td.dataset.r, c=+td.dataset.c, rc=gradeRect(g); if(!(r>=rc.r0&&r<=rc.r1&&c>=rc.c0&&c<=rc.c1)){ g.ar=g.fr=r; g.ac=g.fc=c; gradeMarcar(g); } } return; }
+    if(e.target.closest('.ed')) return;
+    if(g.edit) gradeConfirmarEdicao(g, null);
+    const rs = e.target.closest('.rs');
+    if(rs){ e.preventDefault(); const i = +rs.dataset.c, x0 = e.clientX, w0 = g.widths[i];
+      const mv = (ev)=>{ g.widths[i] = Math.max(60, w0 + ev.clientX - x0); const t = area.querySelector('table.grade'); const cs = t.querySelectorAll('col'); cs[i+1].style.width = g.widths[i]+'px'; t.style.width = g.widths.reduce((a,b)=>a+b,38)+'px'; };
+      const up = ()=>{ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); try{ localStorage.setItem('grade-w-'+g.id, JSON.stringify(g.widths)); }catch(_){} };
+      document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up); return; }
+    const fh = e.target.closest('.fh'); if(fh){ e.preventDefault(); g.drag = {t:'fill', ate:null}; return; }
+    const rn = e.target.closest('th.rn');
+    if(rn){ e.preventDefault(); const nc = g.cfg.cols.length;
+      if(rn.classList.contains('corner')){ g.ar=0; g.ac=0; g.fr=g.rows.length-1; g.fc=nc-1; }
+      else { const r=+rn.dataset.r; if(e.shiftKey){ g.fr=r; g.fc=nc-1; } else { g.ar=g.fr=r; g.ac=0; g.fc=nc-1; } g.drag = {t:'linha'}; }
+      gradeMarcar(g); cap.focus({preventScroll:true}); return; }
+    const td = celula(e);
+    if(td){ e.preventDefault(); const r=+td.dataset.r, c=+td.dataset.c; if(e.shiftKey){ g.fr=r; g.fc=c; } else { g.ar=g.fr=r; g.ac=g.fc=c; } g.drag = {t:'sel'}; gradeMarcar(g); cap.focus({preventScroll:true}); }
+  });
+  area.addEventListener('mouseover', (e)=>{
+    if(!g.drag) return; const td = celula(e); if(!td) return; const r=+td.dataset.r, c=+td.dataset.c;
+    if(g.drag.t==='sel'){ g.fr=r; g.fc=c; gradeMarcar(g); }
+    else if(g.drag.t==='linha'){ g.fr=r; gradeMarcar(g); }
+    else if(g.drag.t==='fill'){ g.drag.ate = r; area.querySelectorAll('td.c').forEach(t=>{ const rr=+t.dataset.r, cc=+t.dataset.c, rc=gradeRect(g); t.classList.toggle('prev', rr>rc.r1 && rr<=r && cc>=rc.c0 && cc<=rc.c1); }); }
+  });
+  const soltar = ()=>{ if(!g.drag) return; const d = g.drag; g.drag = null; area.querySelectorAll('td.prev').forEach(t=>t.classList.remove('prev'));
+    if(d.t==='fill' && d.ate!=null && d.ate>gradeRect(g).r1) gradePreencher(g, d.ate); };
+  document.addEventListener('mouseup', soltar);
+  area.addEventListener('dblclick', (e)=>{ const td = celula(e); if(td && !e.target.closest('.ed')) gradeEditar(g, +td.dataset.r, +td.dataset.c); });
+  area.addEventListener('click', (e)=>{ const th = e.target.closest('th.col'); if(th && !e.target.closest('.rs')) gradeOrdenar(g, +th.dataset.c); });
+  area.addEventListener('contextmenu', (e)=>{ const td = celula(e); if(!td) return; e.preventDefault(); gradeMenu(g, e.clientX, e.clientY); });
+  area.addEventListener('keydown', (e)=>{ // dentro do editor de célula
+    const ed = e.target.closest && e.target.closest('.ed'); if(!ed) return;
+    if(e.key==='Enter'){ e.preventDefault(); gradeConfirmarEdicao(g, 'baixo'); }
+    else if(e.key==='Tab'){ e.preventDefault(); gradeConfirmarEdicao(g, e.shiftKey?'esquerda':'direita'); }
+    else if(e.key==='Escape'){ e.preventDefault(); gradeCancelarEdicao(g); }
+  });
+  area.addEventListener('change', (e)=>{ if(e.target.matches && e.target.matches('select.ed')) gradeConfirmarEdicao(g, null); });
+  area.addEventListener('focusout', (e)=>{ if(e.target.matches && e.target.matches('input.ed')) setTimeout(()=>{ if(g.edit && !host.contains(document.activeElement) || (g.edit && document.activeElement && !document.activeElement.classList.contains('ed'))) gradeConfirmarEdicao(g, null); }, 0); });
+  cap.addEventListener('keydown', (e)=>{
+    if(g.edit) return; const ctrl = e.ctrlKey || e.metaKey, k = e.key;
+    const rc = gradeRect(g), nr = g.rows.length, nc = g.cfg.cols.length;
+    if(ctrl){
+      const kk = k.toLowerCase();
+      if(kk==='c' || kk==='x'){ cap.value = gradeTSV(g); cap.select(); if(kk==='x') setTimeout(()=>{ gradeLimpar(g); },0); setTimeout(()=>{ cap.value=''; },50); return; }
+      if(kk==='v') return; // o evento 'paste' cuida
+      if(kk==='z' && !e.shiftKey){ e.preventDefault(); gradeDesfazer(g); return; }
+      if(kk==='y' || (kk==='z' && e.shiftKey)){ e.preventDefault(); gradeRefazer(g); return; }
+      if(kk==='d'){ e.preventDefault(); gradePreencher(g, null); return; }
+      if(kk==='a'){ e.preventDefault(); g.ar=0; g.ac=0; g.fr=nr-1; g.fc=nc-1; gradeMarcar(g); return; }
+      if(k==='ArrowDown'){ e.preventDefault(); gradeIr(g, nr-1, g.fc, e.shiftKey); return; }
+      if(k==='ArrowUp'){ e.preventDefault(); gradeIr(g, 0, g.fc, e.shiftKey); return; }
+      if(k==='ArrowRight'){ e.preventDefault(); gradeIr(g, g.fr, nc-1, e.shiftKey); return; }
+      if(k==='ArrowLeft'){ e.preventDefault(); gradeIr(g, g.fr, 0, e.shiftKey); return; }
+      return;
+    }
+    if(k==='ArrowDown'){ e.preventDefault(); gradeIr(g, g.fr+1, g.fc, e.shiftKey); }
+    else if(k==='ArrowUp'){ e.preventDefault(); gradeIr(g, g.fr-1, g.fc, e.shiftKey); }
+    else if(k==='ArrowRight'){ e.preventDefault(); gradeIr(g, g.fr, g.fc+1, e.shiftKey); }
+    else if(k==='ArrowLeft'){ e.preventDefault(); gradeIr(g, g.fr, g.fc-1, e.shiftKey); }
+    else if(k==='Tab'){ e.preventDefault(); if(e.shiftKey){ if(g.fc>0) gradeIr(g, g.fr, g.fc-1); else gradeIr(g, g.fr-1, nc-1); } else { if(g.fc<nc-1) gradeIr(g, g.fr, g.fc+1); else gradeIr(g, g.fr+1, 0); } }
+    else if(k==='Enter'){ e.preventDefault(); gradeIr(g, g.fr+(e.shiftKey?-1:1), g.ac); }
+    else if(k==='Home'){ e.preventDefault(); gradeIr(g, g.fr, 0, e.shiftKey); }
+    else if(k==='End'){ e.preventDefault(); gradeIr(g, g.fr, nc-1, e.shiftKey); }
+    else if(k==='PageDown'){ e.preventDefault(); gradeIr(g, g.fr+10, g.fc, e.shiftKey); }
+    else if(k==='PageUp'){ e.preventDefault(); gradeIr(g, g.fr-10, g.fc, e.shiftKey); }
+    else if(k==='F2'){ e.preventDefault(); gradeEditar(g, g.ar, g.ac); }
+    else if(k==='Delete' || k==='Backspace'){ e.preventDefault(); gradeLimpar(g); }
+    else if(k==='Escape'){ g.ar=g.fr; g.ac=g.fc; gradeMarcar(g); }
+    else if(k.length===1 && !e.altKey){ e.preventDefault(); const col = g.cfg.cols[g.ac]; if(col && col.tipo!=='calc') gradeEditar(g, g.ar, g.ac, col.tipo==='lista'? null : k); }
+  });
+  cap.addEventListener('paste', (e)=>{ e.preventDefault(); gradeColar(g, (e.clipboardData||window.clipboardData).getData('text')); });
+  cap.addEventListener('copy', (e)=>{ e.clipboardData.setData('text/plain', gradeTSV(g)); e.preventDefault(); });
+}
+function gradeMenu(g, x, y){
+  document.querySelectorAll('.grade-menu').forEach(m=>m.remove());
+  const m = document.createElement('div'); m.className='grade-menu'; m.style.left = Math.min(x, innerWidth-210)+'px'; m.style.top = Math.min(y, innerHeight-170)+'px';
+  const n = (()=>{ const r=gradeRect(g); return r.r1-r.r0+1; })();
+  m.innerHTML = `<div data-a="copiar">Copiar</div><div data-a="limpar">Limpar células</div><div data-a="preencher">Preencher para baixo (Ctrl+D)</div><div data-a="excluir" style="color:var(--danger)">Excluir ${n>1?n+' linhas':'linha'}</div>`;
+  m.onclick = (e)=>{ const a = e.target.dataset.a; m.remove(); const cap = q('#grade-'+g.id+' .cap');
+    if(a==='copiar'){ if(cap){ cap.value = gradeTSV(g); cap.focus(); cap.select(); document.execCommand('copy'); toast('Copiado. Cole com Ctrl+V.'); } }
+    else if(a==='limpar') gradeLimpar(g); else if(a==='preencher') gradePreencher(g,null); else if(a==='excluir') gradeExcluirLinhas(g); };
+  document.body.appendChild(m); setTimeout(()=>document.addEventListener('mousedown', function f(ev){ if(!m.contains(ev.target)) m.remove(); document.removeEventListener('mousedown', f); }),0);
+}
+function gradeAcao(id, acao){
+  const g = gradeObter(id); g.cfg = gradeCfg(id);
+  if(acao==='nova') gradeNovaLinha(g, true);
+  else if(acao==='excluir') gradeExcluirLinhas(g);
+  else if(acao==='desfazer') gradeDesfazer(g);
+  else if(acao==='refazer') gradeRefazer(g);
+  else if(acao==='xlsx' || acao==='csv'){
+    const rows = [g.cfg.cols.map(c=>c.label), ...g.rows.map(it=>g.cfg.cols.map(c=>c.texto(it)))];
+    if(acao==='csv') exportCSV(rows, g.cfg.rotulo.replace(/\s+/g,'-')+'.csv');
+    else { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(rows), g.cfg.rotulo.slice(0,30)); XLSX.writeFile(wb, g.cfg.rotulo.replace(/\s+/g,'-')+'_'+todayISO()+'.xlsx'); }
+  }
+  const cap = q('#grade-'+id+' .cap'); if(cap && !g.edit) cap.focus({preventScroll:true});
+}
+function gradeBarra(id){
+  return `<div class="grade-bar"><button class="btn btn-sm" onclick="gradeAcao('${id}','nova')">+ Linha</button><button class="btn btn-sm" onclick="gradeAcao('${id}','excluir')">Excluir linha(s)</button><button class="btn btn-sm" onclick="gradeAcao('${id}','desfazer')">↶ Desfazer</button><button class="btn btn-sm" onclick="gradeAcao('${id}','refazer')">↷ Refazer</button><button class="btn btn-sm" onclick="gradeAcao('${id}','xlsx')">⬇ Baixar Excel</button><button class="btn btn-sm" onclick="gradeAcao('${id}','csv')">⬇ CSV</button></div>`;
+}
+const GRADE_DICAS = `<p class="small muted" style="margin:8px 0 0;line-height:1.6;"><b>Como no Excel:</b> setas, Tab e Enter movem · digitar já edita (ou F2 / duplo clique) · <b>Ctrl+C / Ctrl+V</b> copiam e colam várias células, inclusive do Excel · <b>Ctrl+Z</b> desfaz, <b>Ctrl+Y</b> refaz · <b>Delete</b> limpa · <b>Ctrl+D</b> ou o quadradinho do canto copia para baixo · clique no título da coluna para ordenar · arraste a borda do título para mudar a largura · botão direito abre o menu.</p>`;
+function atualizarCartoes(id){
+  const el = q('#cartoes-'+id); if(!el) return;
+  el.innerHTML = id==='ex' ? cartoesResumo(resumoSituacoes(S.examesOcup||[], situacaoExame),'ex') : cartoesResumo(resumoSituacoes(S.uniformes||[], situacaoUniforme),'un');
+}
+function montarGrades(){
+  const id = ROUTE.view==='exames' ? 'ex' : ROUTE.view==='uniformes' ? 'un' : null; if(!id) return;
+  const g = gradeObter(id); g.cfg = gradeCfg(id); g.widths = g.widths; g.edit = null;
+  const host = q('#grade-'+id); if(host){ host.innerHTML=''; gradeDesenhar(g); }
+}
+
+
+function gradeFiltrar(id){ const g = gradeObter(id); g.cfg = gradeCfg(id); g.edit = null; g.ar=g.fr=0; g.ac=g.fc=0; gradeDesenhar(g, true); }
+
+// Painel do Dashboard: quem está perto de vencer (exames e uniformes)
+function painelVencimentosDash(){
+  const ex = (S.examesOcup||[]).map(e=>({e,s:situacaoExame(e)})).filter(x=>['vencido','agendar','proximo'].includes(x.s.k)).sort((a,b)=>a.s.ord-b.s.ord);
+  const un = (S.uniformes||[]).map(u=>({u,s:situacaoUniforme(u)})).filter(x=>['vencido','proximo'].includes(x.s.k)).sort((a,b)=>a.s.ord-b.s.ord);
+  const lista = (itens, vazio, view, nomeFn, rotuloData)=> itens.length===0 ? `<div class="okmsg" style="margin:0;">✔ ${vazio}</div>` :
+    `<div class="table-wrap"><table><thead><tr><th>Colaborador</th><th>${rotuloData}</th><th>Situação</th></tr></thead><tbody>${itens.map(x=>`<tr style="cursor:pointer;" onclick="navigate('${view}')"><td class="name-cell">${esc(nomeFn(x))}</td><td>${x.s.venc?fmtD(x.s.venc):'—'}</td><td>${seloSit(x.s)}</td></tr>`).join('')}</tbody></table></div>`;
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:16px;margin-bottom:16px;">
+    <div class="card card-pad"><div class="section-head" style="margin-bottom:10px;"><h3 style="font-size:15px;">🩺 Exames ocupacionais a renovar (${ex.length})</h3><a href="#" onclick="navigate('exames');return false;" class="small">Abrir →</a></div>${lista(ex,'Nenhum exame vencido ou perto de vencer.','exames',x=>nomeDoItem(x.e),'Vence em')}</div>
+    <div class="card card-pad"><div class="section-head" style="margin-bottom:10px;"><h3 style="font-size:15px;">👔 Uniformes a renovar (${un.length})</h3><a href="#" onclick="navigate('uniformes');return false;" class="small">Abrir →</a></div>${lista(un,'Nenhum uniforme vencido ou perto de vencer.','uniformes',x=>nomeDoItem(x.u),'Renovar até')}</div>
+  </div>
+`;
 }
 
 // ===================== DESCRITIVO DE FUNÇÕES (checklist de atividades, backups e cobertura de férias) =====================
