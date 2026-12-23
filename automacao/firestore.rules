@@ -39,9 +39,9 @@ service cloud.firestore {
 
     // Saldo: cada pessoa lê só o seu
     match /horas_saldos/{cod} {
-      allow read: if request.auth != null
+      allow read: if adm() || (request.auth != null
                   && exists(/databases/$(database)/documents/horas_vinculos/$(cod))
-                  && get(/databases/$(database)/documents/horas_vinculos/$(cod)).data.uid == request.auth.uid;
+                  && get(/databases/$(database)/documents/horas_vinculos/$(cod)).data.uid == request.auth.uid);
     }
   }
 }

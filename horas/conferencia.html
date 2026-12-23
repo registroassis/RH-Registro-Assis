@@ -1,0 +1,19 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conferência do banco de horas</title>
+<style>body{font-family:system-ui,sans-serif;margin:16px;color:#14213d}table{border-collapse:collapse;width:100%;max-width:640px}td,th{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}th{background:#14213d;color:#fff}.s{font-weight:700;text-align:right}</style></head><body>
+<h2>Saldos que o site está mostrando (só para o RH)</h2><div id="o">Carregando…</div>
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-app.js';
+import { getFirestore, doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-firestore.js';
+import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/10.13.1/firebase-auth.js';
+const app = initializeApp({ apiKey:"AIzaSyDmYAjYeGQ8l2wfkzD76HdY5UaHQWO7KZQ", authDomain:"rh---registro-assis.firebaseapp.com", projectId:"rh---registro-assis" });
+const db = getFirestore(app), auth = getAuth(app), o = document.getElementById('o');
+onAuthStateChanged(auth, async (u) => {
+  if (!u || u.email !== 'financeiro@registroassis.com.br') { o.textContent = 'Entre primeiro no site do RH com o login do financeiro e abra esta página de novo.'; return; }
+  try {
+    const l = (await getDoc(doc(db, 'horas_publico', 'lista'))).data().itens.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const rows = [];
+    for (const i of l) { const d = (await getDoc(doc(db, 'horas_saldos', i.cod))).data() || {}; rows.push(`<tr><td>${i.nome}</td><td class="s">${(d.itens && d.itens[0] && d.itens[0].valor) || '—'}</td><td>${d.atualizadoEm ? new Date(d.atualizadoEm).toLocaleString('pt-BR') : '—'}</td></tr>`); }
+    o.innerHTML = `<table><tr><th>Colaborador</th><th>Saldo</th><th>Atualizado</th></tr>${rows.join('')}</table>`;
+  } catch (e) { o.textContent = 'Não consegui ler: ' + (e.code || e.message) + ' (as regras novas do banco precisam estar publicadas).'; }
+});
+</script></body></html>
