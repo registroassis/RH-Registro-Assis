@@ -1713,7 +1713,7 @@ const STORAGE_KEY = 'rhu_db_v1'; // não usado mais (era do modo local antigo) �
 // O estado continua dividido em vários documentos menores (em vez de um blob único) para nunca esbarrar
 // no limite de tamanho de um documento e para permitir que o histórico cresça por anos.
 const RHU_DOC_NUCLEO = ['versao','setores','cargos','beneficios','tiposAusencia','config','usuarios','bloqueios','cenarios','ufespHistorico','folhaHistorica','sessao','_cartaoPontoImportado','_cartaoPontoHorasCorrigidas','_licencaCristianeCorrigida','ultimoBackupEm','_setorExtratoMigrado'];
-const RHU_DOC_LISTAS = ['colaboradores','ferias','ausencias','atestados','auditoria','atividades'];
+const RHU_DOC_LISTAS = ['colaboradores','ferias','ausencias','atestados','auditoria','atividades','examesOcup','uniformes'];
 
 let BACKUPS_CACHE = [];
 let ERRO_ARMAZENAMENTO = false;  // true = não foi possível confirmar a conexão com o banco de dados —
@@ -1922,6 +1922,8 @@ async function restaurarBackupAutomatico(data){
 function migrateState(){
   if(!S.atestados) S.atestados = [];
   if(!S.atividades) S.atividades = [];
+  if(!S.examesOcup) S.examesOcup = [];
+  if(!S.uniformes) S.uniformes = [];
   if(!S.tiposAusencia) S.tiposAusencia = [...SEED_TIPOS_AUSENCIA];
   if(!S.bloqueios) S.bloqueios = [];
   if(!S.auditoria) S.auditoria = [];
@@ -2155,6 +2157,10 @@ const MENU = [
     {id:'ferias-conflitos', label:'Quem não pode sair junto', icon:'○'},
     {id:'ferias-bloqueios', label:'Bloqueios de período', icon:'○'},
   ]},
+  {group:'Saúde e Uniformes', items:[
+    {id:'exames', label:'Exames ocupacionais', icon:'○', perm:'gestao'},
+    {id:'uniformes', label:'Uniformes', icon:'○', perm:'gestao'},
+  ]},
   {group:'Ausências', items:[
     {id:'ausencias', label:'Faltas e ausências', icon:'○'},
     {id:'atestados', label:'Atestados', icon:'○'},
@@ -2255,7 +2261,7 @@ function pageTitle(){
     'setores':'Setores','ferias-escala':'Escala anual de férias','ferias-calendario':'Calendário de férias',
     'ferias-periodos':'Períodos aquisitivos','ferias-programacao':'Programação de férias',
     'ferias-conflitos':'Quem não pode sair de férias junto',
-    'ferias-bloqueios':'Bloqueios de período','ausencias':'Faltas e ausências','atestados':'Atestados',
+    'ferias-bloqueios':'Bloqueios de período','ausencias':'Faltas e ausências','atestados':'Atestados','exames':'Exames ocupacionais','uniformes':'Uniformes',
     'funcoes':'Descritivo de Funções','cargos':'Cargos e Funções','plano-salarial':'Plano de Cargos e Salários','simulador':'Simulador de Folha e Cargos & Salários',
     'cenarios':'Cenários','comparador':'Comparador de cenários','projecoes':'Projeção para os próximos anos',
     'relatorio-mensal':'Relatório mensal','relatorio-colaborador':'Relatório por colaborador',
@@ -2275,6 +2281,7 @@ function gerarAlertas(){
     else if(calc.situacao==='CRÍTICO') alertas.push({tone:'danger', tipo:'Férias próximas do vencimento', msg:`${c.nome}: limite para sair de férias em ${fmtD(calc.limiteGozo)}.`, colaboradorId:c.id});
     else if(calc.situacao==='PENDENTE' && calc.diasRestantes>=27) alertas.push({tone:'warning', tipo:'Saldo elevado', msg:`${c.nome} tem ${calc.diasRestantes} dias de férias sem programação.`, colaboradorId:c.id});
   });
+  alertas.push(...alertasExamesUniformes());
   detectarConflitos(S).forEach(cf=>{
     alertas.push({tone:'danger', tipo:'Conflito de férias', msg:`${cf.ca.nome} e ${cf.cb.nome} — conflito no setor ${cf.setorNome}.`, feriasId:cf.fa.id});
   });
@@ -2285,7 +2292,7 @@ function abrirAlertasModal(){
   const body = alertas.length===0 ? `<div class="empty-state" style="padding:10px;">Nenhum alerta no momento.</div>` :
     `<div style="display:flex;flex-direction:column;gap:8px;">
       ${alertas.map(a=>`
-        <div style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--paper-2);border-radius:4px;border-left:3px solid var(${a.tone==='danger'?'--danger':'--warning'});cursor:pointer;" onclick="closeModal();${a.colaboradorId?`navigate('colaborador-ficha',{id:'${a.colaboradorId}'})`:a.feriasId?`navigate('ferias-programacao')`:''}">
+        <div style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--paper-2);border-radius:4px;border-left:3px solid var(${a.tone==='danger'?'--danger':'--warning'});cursor:pointer;" onclick="closeModal();${a.view?`navigate('${a.view}')`:a.colaboradorId?`navigate('colaborador-ficha',{id:'${a.colaboradorId}'})`:a.feriasId?`navigate('ferias-programacao')`:''}">
           <div style="flex:1;">
             <div class="small" style="font-weight:600;color:var(${a.tone==='danger'?'--danger':'--warning'});">${esc(a.tipo)}</div>
             <div class="small" style="margin-top:2px;">${esc(a.msg)}</div>
@@ -2380,6 +2387,8 @@ function viewDashboard(){
     <div class="card stat-card clickable" onclick="PERIODOS_FILTER.situacao='PENDENTE';PERIODOS_FILTER.setor='';navigate('ferias-periodos')"><div class="label">Férias sem programação</div><div class="value">${semProgramacao}</div></div>
     <div class="card stat-card accent-warning clickable" onclick="PERIODOS_FILTER.situacao='CRÍTICO';PERIODOS_FILTER.setor='';navigate('ferias-periodos')"><div class="label">Férias próx. do vencimento</div><div class="value">${proximoVencimento}</div></div>
     <div class="card stat-card clickable" onclick="navigate('atestados')"><div class="label">Atestados no mês</div><div class="value">${atestadosMes.length}</div></div>
+    <div class="card stat-card accent-warning clickable" onclick="navigate('exames')"><div class="label">Exames a renovar</div><div class="value">${(S.examesOcup||[]).filter(e=>['vencido','agendar','proximo'].includes(situacaoExame(e).k)).length}</div><div class="sub">vencidos ou perto de vencer</div></div>
+    <div class="card stat-card accent-warning clickable" onclick="navigate('uniformes')"><div class="label">Uniformes a renovar</div><div class="value">${(S.uniformes||[]).filter(u=>['vencido','proximo'].includes(situacaoUniforme(u).k)).length}</div><div class="sub">vencidos ou perto de vencer</div></div>
   </div>
 
   <div class="card card-pad" style="margin-bottom:16px;" id="dash-ferias-hoje">
@@ -4745,6 +4754,8 @@ function routeBody(){
     case 'ferias-bloqueios': return viewFeriasBloqueios();
     case 'ausencias': return viewAusencias();
     case 'atestados': return viewAtestados();
+    case 'exames': return isGestao()? viewExames() : '';
+    case 'uniformes': return isGestao()? viewUniformes() : '';
     case 'funcoes': return viewFuncoes();
     case 'cargos': return viewCargos();
     case 'plano-salarial': return viewPlanoSalarial();
@@ -4910,6 +4921,293 @@ function iniciarSincronizacaoTempoReal(){
       aplicar(nome, snap.data().itens||[]);
     }, (e)=>console.error('Sincronização ('+nome+') falhou', e));
   });
+}
+
+
+// ===================== EXAMES OCUPACIONAIS E UNIFORMES =====================
+const EXAME_CARGOS = ['Assistente Financeiro','Auxiliar de Limpeza','Auxiliar de Registro','Auxiliar de Serviço de Cartório','Escrevente','Escrevente Notificador'];
+const EXAME_TIPOS = ['Admissional','Periódico','Mudança de função','Retorno ao trabalho','Demissional'];
+const EXAME_ASO = ['Apto','Inapto','A agendar'];
+let EXAMES_FILTER = {busca:'', situacao:''};
+let UNIF_FILTER = {busca:'', situacao:''};
+
+function nomeSemAcento(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z\s]/g,' ').split(/\s+/).filter(w=>w && !['de','da','do','das','dos','e'].includes(w)); }
+// Liga o nome da planilha a um colaborador do RH (nome completo contido; senão primeiro nome + último sobrenome, só se for único)
+function acharColabPorNome(nome){
+  const t = nomeSemAcento(nome); if(!t.length) return null;
+  const C = S.colaboradores.map(c=>({c, t:nomeSemAcento(c.nome)}));
+  let r = C.filter(x=>t.every(w=>x.t.includes(w))); if(r.length===1) return r[0].c; if(r.length>1) return null;
+  if(t.length>=2){ r = C.filter(x=>x.t[0]===t[0] && x.t.includes(t[t.length-1])); if(r.length===1) return r[0].c; if(r.length>1) return null; }
+  r = C.filter(x=>x.t[0]===t[0] && t.filter(w=>x.t.includes(w)).length>=2); return r.length===1 ? r[0].c : null;
+}
+function focoBusca(id){ const i=document.getElementById(id); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length); } }
+const hojeLocal = ()=> parseD(isoOf(new Date()));
+const nomeDoItem = (it)=> it.colaboradorId && S.colaboradores.find(c=>c.id===it.colaboradorId) ? colabNome(it.colaboradorId) : (it.nome||'—');
+const diasAlertaExames = ()=> Number(S.config && S.config.diasAlertaExames) || 30;
+const diasAlertaUniformes = ()=> Number(S.config && S.config.diasAlertaUniformes) || 30;
+
+// Exame: vencimento legal = realização + 365 dias; "agendar agora" a partir de 358 dias (como na planilha)
+function situacaoExame(e){
+  if(!e.dataRealizacao) return {k:'sem', txt:'Sem data', tone:'neutral', dias:null, ord:9e6};
+  const d = parseD(e.dataRealizacao), venc = addDays(d,365), alerta = addDays(d,358), hoje = hojeLocal();
+  const dias = daysBetween(hoje, venc);
+  if(dias<0) return {k:'vencido', txt:'Vencido há '+(-dias)+' dia'+(dias===-1?'':'s'), tone:'danger', dias, venc, ord:dias};
+  if(hoje>=alerta) return {k:'agendar', txt:'Agendar agora · vence em '+dias+' dia'+(dias===1?'':'s'), tone:'danger', dias, venc, ord:dias};
+  if(dias<=diasAlertaExames()) return {k:'proximo', txt:'Vence em '+dias+' dias', tone:'warning', dias, venc, ord:dias};
+  if(dias<=90) return {k:'breve', txt:'Vence em '+dias+' dias', tone:'info', dias, venc, ord:dias};
+  return {k:'emdia', txt:'Em dia', tone:'success', dias, venc, ord:dias};
+}
+// Uniforme: renovação a cada 1 ano da última renovação
+function situacaoUniforme(u){
+  if(!u.ultimaRenovacao) return {k:'sem', txt:'Sem data', tone:'neutral', dias:null, ord:9e6};
+  const d = parseD(u.ultimaRenovacao), venc = new Date(d.getFullYear()+1, d.getMonth(), d.getDate()), hoje = hojeLocal();
+  const dias = daysBetween(hoje, venc);
+  if(dias<0) return {k:'vencido', txt:'Vencido há '+(-dias)+' dia'+(dias===-1?'':'s'), tone:'danger', dias, venc, ord:dias};
+  if(dias<=diasAlertaUniformes()) return {k:'proximo', txt:'Renovar em '+dias+' dia'+(dias===1?'':'s'), tone:'warning', dias, venc, ord:dias};
+  if(dias<=90) return {k:'breve', txt:'Renova em '+dias+' dias', tone:'info', dias, venc, ord:dias};
+  return {k:'emdia', txt:'Em dia', tone:'success', dias, venc, ord:dias};
+}
+function alertasExamesUniformes(){
+  const out = [];
+  (S.examesOcup||[]).forEach(e=>{ const s = situacaoExame(e);
+    if(s.k==='vencido'||s.k==='agendar'||s.k==='proximo') out.push({tone:s.tone==='danger'?'danger':'warning', tipo:'Exame ocupacional', msg:`${nomeDoItem(e)}: ${s.k==='vencido'?'exame vencido em '+fmtD(s.venc):'exame vence em '+fmtD(s.venc)+' — agendar a renovação.'}`, view:'exames', ord:s.ord}); });
+  (S.uniformes||[]).forEach(u=>{ const s = situacaoUniforme(u);
+    if(s.k==='vencido'||s.k==='proximo') out.push({tone:s.tone==='danger'?'danger':'warning', tipo:'Uniforme', msg:`${nomeDoItem(u)}: ${s.k==='vencido'?'renovação do uniforme venceu em '+fmtD(s.venc):'renovar o uniforme até '+fmtD(s.venc)+'.'}`, view:'uniformes', ord:s.ord}); });
+  return out.sort((a,b)=>a.ord-b.ord);
+}
+
+// ---- Importar da planilha (lê o arquivo no navegador e grava só no banco do RH; nada vai para o código do site) ----
+function dataDaCelula(v){
+  if(v instanceof Date && !isNaN(v)){ const d = new Date(v.getTime()+12*3600e3); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0'); }
+  if(typeof v==='number' && v>20000 && v<80000){ const d = new Date(Math.round((v-25569)*86400000)+12*3600e3); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0'); }
+  const m = String(v||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if(m) return m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0');
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(v||'').trim()) ? String(v).trim() : '';
+}
+const normTxt = (v)=> String(v==null?'':v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+function lerLinhasPlanilha(wb, nomeAba){
+  const nome = wb.SheetNames.find(n=>nomeAba.test(normTxt(n))); if(!nome) return null;
+  return XLSX.utils.sheet_to_json(wb.Sheets[nome], {header:1, raw:true, defval:''});
+}
+function extrairExames(wb){
+  const linhas = lerLinhasPlanilha(wb, /exames ocupacionais/); if(!linhas) return {erro:'Não encontrei a aba "Exames Ocupacionais" nessa planilha.'};
+  const h = linhas.findIndex(r=>r.some(c=>/^nome do colaborador/.test(normTxt(c)))); if(h<0) return {erro:'Não encontrei a coluna "Nome do Colaborador".'};
+  const col = (re)=> linhas[h].findIndex(c=>re.test(normTxt(c)));
+  const iN=col(/^nome do colaborador/), iC=col(/^cargo/), iT=col(/^tipo de exame/), iD=col(/^data realiza/), iA=col(/status do aso/), iO=col(/^observa/);
+  const itens = [];
+  for(let i=h+1;i<linhas.length;i++){ const r = linhas[i]; const nome = String(r[iN]||'').trim(); if(!nome) break;
+    itens.push({nome, cargo:String(r[iC]||'').trim(), tipo:String(r[iT]||'').trim()||'Periódico', dataRealizacao:dataDaCelula(r[iD]), aso:String(r[iA]||'').trim(), obs:String(r[iO]||'').trim()}); }
+  return {itens};
+}
+function extrairUniformes(wb){
+  const linhas = lerLinhasPlanilha(wb, /^lista$|uniform/); if(!linhas) return {erro:'Não encontrei a aba "LISTA" nessa planilha.'};
+  const h = linhas.findIndex(r=>r.some(c=>/^nome$/.test(normTxt(c))) && r.some(c=>/ultima renovacao/.test(normTxt(c)))); if(h<0) return {erro:'Não encontrei as colunas "NOME" e "DATA DA ÚLTIMA RENOVAÇÃO".'};
+  const pares = []; linhas[h].forEach((c,i)=>{ if(/^nome$/.test(normTxt(c)) && /ultima renovacao/.test(normTxt(linhas[h][i+1]))) pares.push(i); });
+  const itens = [];
+  pares.forEach((ci,k)=>{ for(let i=h+1;i<linhas.length;i++){ const nome = String(linhas[i][ci]||'').trim(); const data = dataDaCelula(linhas[i][ci+1]); if(nome && data) itens.push({nome, grupo:k===0?'Colaborador':'Estagiário', ultimaRenovacao:data}); } });
+  return {itens};
+}
+function escolherPlanilha(tipo){
+  const inp = document.createElement('input'); inp.type='file'; inp.accept='.xlsx,.xls';
+  inp.onchange = ()=>{ const f = inp.files[0]; if(!f) return; const rd = new FileReader();
+    rd.onload = ()=>{ try{ aplicarImportacao(tipo, XLSX.read(rd.result,{type:'array', cellDates:true})); }catch(e){ console.error(e); toast('Não consegui ler esse arquivo.','danger'); } };
+    rd.readAsArrayBuffer(f); };
+  inp.click();
+}
+function aplicarImportacao(tipo, wb){
+  const ex = tipo==='ex'; const r = ex ? extrairExames(wb) : extrairUniformes(wb);
+  if(r.erro){ toast(r.erro,'danger'); return; }
+  const lista = ex ? S.examesOcup : S.uniformes; let novos=0, atualizados=0; const semPar=[];
+  r.itens.forEach(it=>{
+    const c = acharColabPorNome(it.nome); if(!c) semPar.push(it.nome);
+    const chave = nomeSemAcento(c?c.nome:it.nome).join(' ');
+    const ja = lista.find(x=>(c && x.colaboradorId===c.id) || (!x.colaboradorId && nomeSemAcento(x.nome).join(' ')===chave));
+    const dados = ex ? {cargo:it.cargo, tipo:it.tipo, dataRealizacao:it.dataRealizacao, aso:it.aso, obs:it.obs} : {grupo:it.grupo, ultimaRenovacao:it.ultimaRenovacao};
+    if(ja){ Object.assign(ja, dados); atualizados++; }
+    else { lista.push({id:(ex?'ex':'un')+Date.now()+Math.random().toString(36).slice(2,6), colaboradorId:c?c.id:null, nome:c?c.nome:it.nome, ...dados}); novos++; }
+  });
+  logAudit('importacao', ex?'exame':'uniforme', `Importou planilha de ${ex?'exames ocupacionais':'uniformes'}: ${novos} novo(s), ${atualizados} atualizado(s)`);
+  persist(true); render();
+  openModal('Planilha importada', `<p><b>${novos}</b> funcionário(s) incluído(s) e <b>${atualizados}</b> atualizado(s).</p>${semPar.length?`<p class="small">Sem correspondência no cadastro de colaboradores (ficaram só pelo nome digitado): ${semPar.map(esc).join(', ')}.</p>`:''}`, `<button class="btn btn-primary" onclick="closeModal()">OK</button>`);
+}
+function seloSit(s){ return `<span class="selo c-${s.tone}">${esc(s.txt)}</span>`; }
+const SIT_FILTROS = [['','Todas'],['vencido','Vencido'],['agendar','Agendar agora'],['proximo','Próximo do vencimento'],['breve','Vence em até 90 dias'],['emdia','Em dia'],['sem','Sem data']];
+
+function resumoSituacoes(lista, fn){
+  const c = {vencido:0, agendar:0, proximo:0, emdia:0, sem:0, breve:0}; lista.forEach(x=>{ c[fn(x).k]++; }); return c;
+}
+function cartoesResumo(c, tipo){
+  const urg = c.vencido + (c.agendar||0);
+  return `<div class="grid grid-4" style="margin-bottom:14px;">
+    <div class="card stat-card accent-danger"><div class="label">${tipo==='ex'?'Vencidos / agendar agora':'Vencidos'}</div><div class="value">${urg}</div></div>
+    <div class="card stat-card accent-warning"><div class="label">Vencem em até ${tipo==='ex'?diasAlertaExames():diasAlertaUniformes()} dias</div><div class="value">${c.proximo}</div></div>
+    <div class="card stat-card"><div class="label">Em dia</div><div class="value">${c.emdia+c.breve}</div></div>
+    <div class="card stat-card"><div class="label">Sem data</div><div class="value">${c.sem}</div></div>
+  </div>`;
+}
+
+// ---------------- Exames ocupacionais ----------------
+function viewExames(){
+  const todos = S.examesOcup||[];
+  let list = todos.map(e=>({e, s:situacaoExame(e)}));
+  if(EXAMES_FILTER.situacao) list = list.filter(x=>x.s.k===EXAMES_FILTER.situacao);
+  if(EXAMES_FILTER.busca) list = list.filter(x=>nomeSemAcento(nomeDoItem(x.e)).join(' ').includes(nomeSemAcento(EXAMES_FILTER.busca).join(' ')));
+  list.sort((a,b)=>a.s.ord-b.s.ord);
+  const cont = resumoSituacoes(todos, situacaoExame);
+  return `
+  <div class="section-head">
+    <div><h2>Exames ocupacionais</h2><div class="section-desc">Controle do exame periódico (PCMSO) de cada colaborador. O exame vale 365 dias; o aviso para agendar começa ${diasAlertaExames()} dias antes.</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn" onclick="escolherPlanilha('ex')">Importar planilha</button><button class="btn btn-primary" onclick="abrirFormExame()">+ Incluir funcionário</button></div>
+  </div>
+  ${cartoesResumo(cont,'ex')}
+  <div class="filters-bar">
+    <div class="field"><label>Buscar</label><input value="${esc(EXAMES_FILTER.busca)}" placeholder="Nome" id="ex-busca" oninput="EXAMES_FILTER.busca=this.value;renderContentOnly();focoBusca('ex-busca')"></div>
+    <div class="field"><label>Situação</label><select onchange="EXAMES_FILTER.situacao=this.value;renderContentOnly()">${SIT_FILTROS.map(([v,l])=>`<option value="${v}" ${EXAMES_FILTER.situacao===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="field"><label>Avisar com antecedência de</label><select onchange="S.config.diasAlertaExames=Number(this.value);persist();render()">${[15,30,45,60,90].map(n=>`<option value="${n}" ${diasAlertaExames()===n?'selected':''}>${n} dias</option>`).join('')}</select></div>
+    <button class="btn btn-sm" onclick="exportCSV(examesParaCSV(),'exames-ocupacionais.csv')">Exportar CSV</button>
+  </div>
+  <div class="card"><div class="table-wrap"><table>
+    <thead><tr><th>Colaborador</th><th>Cargo</th><th>Tipo</th><th>Realizado em</th><th>Vence em</th><th>Situação</th><th>ASO</th><th></th></tr></thead>
+    <tbody>${list.map(({e,s})=>`<tr>
+      <td class="name-cell">${esc(nomeDoItem(e))}${e.obs?` <span title="${esc(e.obs)}" style="cursor:help;">⚠️</span>`:''}</td>
+      <td class="small">${esc(e.cargo||'—')}</td><td class="small">${esc(e.tipo||'—')}</td>
+      <td>${e.dataRealizacao?fmtD(parseD(e.dataRealizacao)):'—'}</td><td>${s.venc?fmtD(s.venc):'—'}</td>
+      <td>${seloSit(s)}</td><td class="small">${esc(e.aso||'—')}</td>
+      <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary" onclick="registrarExame('${e.id}')">Registrar exame</button> <button class="btn btn-sm btn-ghost" onclick="abrirFormExame('${e.id}')">Editar</button> <button class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="excluirExame('${e.id}')">Excluir</button></td>
+    </tr>`).join('') || `<tr><td colspan="8"><div class="empty-state">Nenhum funcionário nesta lista. Use <b>Importar planilha</b> ou <b>+ Incluir funcionário</b>.</div></td></tr>`}</tbody>
+  </table></div></div>`;
+}
+function examesParaCSV(){
+  const rows = [['Colaborador','Cargo','Tipo','Realizado em','Vence em','Situação','ASO','Observações']];
+  (S.examesOcup||[]).forEach(e=>{ const s = situacaoExame(e); rows.push([nomeDoItem(e), e.cargo||'', e.tipo||'', e.dataRealizacao||'', s.venc?isoOf(s.venc):'', s.txt, e.aso||'', e.obs||'']); });
+  return rows;
+}
+function opcoesColabLivres(lista, atualId){
+  const usados = new Set((lista||[]).map(x=>x.colaboradorId).filter(Boolean));
+  return S.colaboradores.filter(c=>c.status==='Ativo' && (!usados.has(c.id) || c.id===atualId)).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+}
+function abrirFormExame(id){
+  const e = id ? S.examesOcup.find(x=>x.id===id) : null;
+  const livres = opcoesColabLivres(S.examesOcup, e&&e.colaboradorId);
+  const body = `<form id="f-exame">
+    ${e ? `<div class="field"><label>Colaborador</label><input value="${esc(nomeDoItem(e))}" disabled></div>` : `
+    <div class="field"><label>Colaborador *</label><select name="colaboradorId" onchange="document.getElementById('ex-nome-livre').style.display=this.value?'none':'block'"><option value="">Outra pessoa (digitar o nome)</option>${livres.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></div>
+    <div class="field" id="ex-nome-livre"><label>Nome *</label><input name="nome" placeholder="Nome completo"></div>`}
+    <div class="field-row"><div class="field"><label>Cargo (PCMSO)</label><select name="cargo"><option value="">—</option>${EXAME_CARGOS.map(c=>`<option ${e&&e.cargo===c?'selected':''}>${c}</option>`).join('')}</select></div>
+    <div class="field"><label>Tipo de exame</label><select name="tipo">${EXAME_TIPOS.map(t=>`<option ${(e?e.tipo:'Periódico')===t?'selected':''}>${t}</option>`).join('')}</select></div></div>
+    <div class="field-row"><div class="field"><label>Data de realização</label><input type="date" name="dataRealizacao" value="${e&&e.dataRealizacao||''}"></div>
+    <div class="field"><label>Status do ASO</label><select name="aso">${EXAME_ASO.map(t=>`<option ${(e?e.aso:'Apto')===t?'selected':''}>${t}</option>`).join('')}</select></div></div>
+    <div class="field"><label>Observações</label><textarea name="obs" rows="2">${esc(e&&e.obs||'')}</textarea></div>
+  </form>`;
+  openModal(e?'Editar exame':'Incluir funcionário na lista de exames', body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="salvarExame('${id||''}')">Salvar</button>`);
+}
+function salvarExame(id){
+  const form = q('#f-exame'); const d = fieldsToObj(form);
+  if(id){ const e = S.examesOcup.find(x=>x.id===id); Object.assign(e, {cargo:d.cargo, tipo:d.tipo, dataRealizacao:d.dataRealizacao, aso:d.aso, obs:d.obs}); logAudit('edicao','exame',`Editou exame ocupacional de ${nomeDoItem(e)}`); }
+  else {
+    const c = d.colaboradorId ? S.colaboradores.find(x=>x.id===d.colaboradorId) : null;
+    if(!c && !(d.nome||'').trim()){ toast('Escolha o colaborador ou digite o nome.','danger'); return; }
+    const novo = {id:'ex'+Date.now(), colaboradorId:c?c.id:null, nome:c?c.nome:d.nome.trim(), cargo:d.cargo, tipo:d.tipo, dataRealizacao:d.dataRealizacao, aso:d.aso, obs:d.obs};
+    S.examesOcup.push(novo); logAudit('criacao','exame',`Incluiu ${nomeDoItem(novo)} na lista de exames ocupacionais`);
+  }
+  persist(); closeModal(); render(); toast('Salvo.');
+}
+function registrarExame(id){
+  const e = S.examesOcup.find(x=>x.id===id);
+  const body = `<form id="f-exame-novo"><p class="small muted" style="margin-top:0;">O vencimento é recalculado (365 dias) a partir da nova data.</p>
+    <div class="field-row"><div class="field"><label>Data do exame realizado *</label><input type="date" name="dataRealizacao" value="${todayISO()}" required></div>
+    <div class="field"><label>Tipo</label><select name="tipo">${EXAME_TIPOS.map(t=>`<option ${(e.tipo||'Periódico')===t?'selected':''}>${t}</option>`).join('')}</select></div></div>
+    <div class="field"><label>Status do ASO</label><select name="aso">${EXAME_ASO.map(t=>`<option ${t==='Apto'?'selected':''}>${t}</option>`).join('')}</select></div></form>`;
+  openModal('Registrar exame de '+esc(nomeDoItem(e)), body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="confirmarRegistroExame('${id}')">Registrar</button>`);
+}
+function confirmarRegistroExame(id){
+  const form = q('#f-exame-novo'); if(!form.reportValidity()) return; const d = fieldsToObj(form);
+  const e = S.examesOcup.find(x=>x.id===id); const antes = e.dataRealizacao||'sem data';
+  Object.assign(e, {dataRealizacao:d.dataRealizacao, tipo:d.tipo, aso:d.aso});
+  logAudit('edicao','exame',`Registrou exame de ${nomeDoItem(e)} em ${d.dataRealizacao} (anterior: ${antes})`);
+  persist(); closeModal(); render(); toast('Exame registrado.');
+}
+function excluirExame(id){
+  const e = S.examesOcup.find(x=>x.id===id);
+  confirmAction(`Remover ${nomeDoItem(e)} da lista de exames ocupacionais?`, ()=>{
+    S.examesOcup = S.examesOcup.filter(x=>x.id!==id); logAudit('remocao','exame',`Removeu ${nomeDoItem(e)} da lista de exames ocupacionais`);
+    persist(); render(); toast('Removido da lista.');
+  }, {confirmLabel:'Remover'});
+}
+
+// ---------------- Uniformes ----------------
+function viewUniformes(){
+  const todos = S.uniformes||[];
+  let list = todos.map(u=>({u, s:situacaoUniforme(u)}));
+  if(UNIF_FILTER.situacao) list = list.filter(x=>x.s.k===UNIF_FILTER.situacao);
+  if(UNIF_FILTER.busca) list = list.filter(x=>nomeSemAcento(nomeDoItem(x.u)).join(' ').includes(nomeSemAcento(UNIF_FILTER.busca).join(' ')));
+  list.sort((a,b)=>a.s.ord-b.s.ord);
+  const cont = resumoSituacoes(todos, situacaoUniforme);
+  return `
+  <div class="section-head">
+    <div><h2>Uniformes</h2><div class="section-desc">Os uniformes são renovados a cada 1 ano. O aviso aparece ${diasAlertaUniformes()} dias antes do vencimento, para dar tempo de programar a renovação.</div></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn" onclick="escolherPlanilha('un')">Importar planilha</button><button class="btn btn-primary" onclick="abrirFormUniforme()">+ Incluir funcionário</button></div>
+  </div>
+  ${cartoesResumo(cont,'un')}
+  <div class="filters-bar">
+    <div class="field"><label>Buscar</label><input value="${esc(UNIF_FILTER.busca)}" placeholder="Nome" id="un-busca" oninput="UNIF_FILTER.busca=this.value;renderContentOnly();focoBusca('un-busca')"></div>
+    <div class="field"><label>Situação</label><select onchange="UNIF_FILTER.situacao=this.value;renderContentOnly()">${SIT_FILTROS.filter(([v])=>v!=='agendar').map(([v,l])=>`<option value="${v}" ${UNIF_FILTER.situacao===v?'selected':''}>${l==='Vence em até 90 dias'?'Renova em até 90 dias':l}</option>`).join('')}</select></div>
+    <div class="field"><label>Avisar com antecedência de</label><select onchange="S.config.diasAlertaUniformes=Number(this.value);persist();render()">${[30,45,60,90].map(n=>`<option value="${n}" ${diasAlertaUniformes()===n?'selected':''}>${n} dias</option>`).join('')}</select></div>
+    <button class="btn btn-sm" onclick="exportCSV(uniformesParaCSV(),'uniformes.csv')">Exportar CSV</button>
+  </div>
+  <div class="card"><div class="table-wrap"><table>
+    <thead><tr><th>Colaborador</th><th>Grupo</th><th>Última renovação</th><th>Próxima renovação</th><th>Situação</th><th></th></tr></thead>
+    <tbody>${list.map(({u,s})=>`<tr>
+      <td class="name-cell">${esc(nomeDoItem(u))}</td><td class="small">${esc(u.grupo||'Colaborador')}</td>
+      <td>${u.ultimaRenovacao?fmtD(parseD(u.ultimaRenovacao)):'—'}</td><td>${s.venc?fmtD(s.venc):'—'}</td><td>${seloSit(s)}</td>
+      <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary" onclick="renovarUniforme('${u.id}')">Renovado</button> <button class="btn btn-sm btn-ghost" onclick="abrirFormUniforme('${u.id}')">Editar</button> <button class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="excluirUniforme('${u.id}')">Excluir</button></td>
+    </tr>`).join('') || `<tr><td colspan="6"><div class="empty-state">Nenhum funcionário nesta lista.</div></td></tr>`}</tbody>
+  </table></div></div>`;
+}
+function uniformesParaCSV(){
+  const rows = [['Colaborador','Grupo','Última renovação','Próxima renovação','Situação']];
+  (S.uniformes||[]).forEach(u=>{ const s = situacaoUniforme(u); rows.push([nomeDoItem(u), u.grupo||'Colaborador', u.ultimaRenovacao||'', s.venc?isoOf(s.venc):'', s.txt]); });
+  return rows;
+}
+function abrirFormUniforme(id){
+  const u = id ? S.uniformes.find(x=>x.id===id) : null;
+  const livres = opcoesColabLivres(S.uniformes, u&&u.colaboradorId);
+  const body = `<form id="f-unif">
+    ${u ? `<div class="field"><label>Colaborador</label><input value="${esc(nomeDoItem(u))}" disabled></div>` : `
+    <div class="field"><label>Colaborador *</label><select name="colaboradorId" onchange="document.getElementById('un-nome-livre').style.display=this.value?'none':'block'"><option value="">Outra pessoa (digitar o nome)</option>${livres.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}</select></div>
+    <div class="field" id="un-nome-livre"><label>Nome *</label><input name="nome" placeholder="Nome completo"></div>`}
+    <div class="field-row"><div class="field"><label>Grupo</label><select name="grupo">${['Colaborador','Estagiário'].map(t=>`<option ${(u?u.grupo:'Colaborador')===t?'selected':''}>${t}</option>`).join('')}</select></div>
+    <div class="field"><label>Data da última renovação</label><input type="date" name="ultimaRenovacao" value="${u&&u.ultimaRenovacao||''}"></div></div>
+  </form>`;
+  openModal(u?'Editar uniforme':'Incluir funcionário na lista de uniformes', body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="salvarUniforme('${id||''}')">Salvar</button>`);
+}
+function salvarUniforme(id){
+  const d = fieldsToObj(q('#f-unif'));
+  if(id){ const u = S.uniformes.find(x=>x.id===id); Object.assign(u, {grupo:d.grupo, ultimaRenovacao:d.ultimaRenovacao}); logAudit('edicao','uniforme',`Editou uniforme de ${nomeDoItem(u)}`); }
+  else {
+    const c = d.colaboradorId ? S.colaboradores.find(x=>x.id===d.colaboradorId) : null;
+    if(!c && !(d.nome||'').trim()){ toast('Escolha o colaborador ou digite o nome.','danger'); return; }
+    const novo = {id:'un'+Date.now(), colaboradorId:c?c.id:null, nome:c?c.nome:d.nome.trim(), grupo:d.grupo, ultimaRenovacao:d.ultimaRenovacao};
+    S.uniformes.push(novo); logAudit('criacao','uniforme',`Incluiu ${nomeDoItem(novo)} na lista de uniformes`);
+  }
+  persist(); closeModal(); render(); toast('Salvo.');
+}
+function renovarUniforme(id){
+  const u = S.uniformes.find(x=>x.id===id);
+  const body = `<form id="f-unif-ren"><p class="small muted" style="margin-top:0;">A próxima renovação será 1 ano depois desta data.</p><div class="field"><label>Data da renovação *</label><input type="date" name="ultimaRenovacao" value="${todayISO()}" required></div></form>`;
+  openModal('Uniforme renovado — '+esc(nomeDoItem(u)), body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="confirmarRenovacaoUniforme('${id}')">Confirmar</button>`);
+}
+function confirmarRenovacaoUniforme(id){
+  const form = q('#f-unif-ren'); if(!form.reportValidity()) return; const d = fieldsToObj(form);
+  const u = S.uniformes.find(x=>x.id===id); const antes = u.ultimaRenovacao||'sem data'; u.ultimaRenovacao = d.ultimaRenovacao;
+  logAudit('edicao','uniforme',`Renovou uniforme de ${nomeDoItem(u)} em ${d.ultimaRenovacao} (anterior: ${antes})`);
+  persist(); closeModal(); render(); toast('Renovação registrada.');
+}
+function excluirUniforme(id){
+  const u = S.uniformes.find(x=>x.id===id);
+  confirmAction(`Remover ${nomeDoItem(u)} da lista de uniformes?`, ()=>{
+    S.uniformes = S.uniformes.filter(x=>x.id!==id); logAudit('remocao','uniforme',`Removeu ${nomeDoItem(u)} da lista de uniformes`);
+    persist(); render(); toast('Removido da lista.');
+  }, {confirmLabel:'Remover'});
 }
 
 // ===================== DESCRITIVO DE FUNÇÕES (checklist de atividades, backups e cobertura de férias) =====================
