@@ -77,7 +77,7 @@ let ini = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), 26));
 if (hoje.getUTCDate() < 26) ini = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth() - 1, 26));
 let fim = new Date(Date.UTC(ini.getUTCFullYear(), ini.getUTCMonth() + 1, 25));
 const ontem = new Date(Date.UTC(hoje.getUTCFullYear(), hoje.getUTCMonth(), hoje.getUTCDate() - 1)); // sempre até o dia anterior
-if (fim > ontem) fim = ontem;
+if (fim > hoje) fim = hoje; // igual à tela Cálculos do Secullum: vai até hoje (dia em andamento incluso)
 if (fim < ini) fim = ini;
 
 function pares(r) {
@@ -170,7 +170,7 @@ async function atualizar(k) {
   const iBT = cols.findIndex((x) => /^bsaldo$/i.test(x)); // saldo acumulado dia a dia: vale o da última linha (ontem)
   let saldo = '';
   for (const l of (rj.linhas || rj.Linhas || [])) { const v = celulas(l, cols)[iBT]; if (iBT >= 0 && /^[+-]?\d{1,3}:\d{2}$/.test(v || '')) saldo = v; }
-  const sel = saldo ? [{ rotulo: 'Saldo do banco de horas (até ontem)', valor: saldo.replace(/^\+/, '') }] : [];
+  const sel = saldo ? [{ rotulo: 'Saldo do banco de horas', valor: saldo.replace(/^\+/, '') }] : [];
   if (saldo) comSaldo++;
   if (!DRY) {
     await db.collection('horas_saldos').doc(k).set({ itens: sel, ocorrencias: oc.map(({ dbg, ...o }) => o), de: iso(ini), ate: iso(fim), atualizadoEm: new Date().toISOString(), vm: 2 });
