@@ -4879,6 +4879,8 @@ async function boot(){
   let jaCarregou = false;
   window.FB.onAuthChange(async (fbUser)=>{
     if(!fbUser){ mostrarTelaLogin(); jaCarregou = false; return; }
+    // Conta de colaborador do "Meu banco de horas" (mesmo endereço do site): não é conta do RH — sai e mostra o login do RH
+    if(/@horas\.registroassis\.local$/.test(fbUser.email||'')){ jaCarregou = false; try{ await window.FB.signOutUser(); }catch(e){} return; }
     if(jaCarregou) return; // evita recarregar tudo de novo se o listener disparar mais de uma vez
     jaCarregou = true;
     root.innerHTML = `<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--ink);color:#fff;font-family:'Poppins',sans-serif;font-size:15px;">Carregando dados…</div>`;
