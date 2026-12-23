@@ -2229,7 +2229,7 @@ function renderShell(bodyHtml){
             </div>`).join('')}
         `;}).join('')}
       </nav>
-      <div class="sidebar-foot">Cartório · ${S.colaboradores.filter(c=>c.status==='Ativo').length} colaboradores ativos
+      <div class="sidebar-foot">${isGestao()?`<div style="display:flex;gap:6px;margin-bottom:10px;"><button class="btn btn-sm" style="flex:1;background:var(--brass);color:#1b1500;border-color:var(--brass);font-weight:600;" onclick="exportarBackupCompleto()" title="Baixa um arquivo com todas as informações do sistema">⬇ Backup</button><button class="btn btn-sm" style="flex:1;background:transparent;color:rgba(255,255,255,0.85);border-color:rgba(255,255,255,0.3);" onclick="escolherArquivoBackup()" title="Instala de volta um arquivo de backup">⬆ Restaurar</button></div>`:''}Cartório · ${S.colaboradores.filter(c=>c.status==='Ativo').length} colaboradores ativos
         <div style="margin-top:4px;">☁ Sincronizado (todo mundo vê os mesmos dados)</div>
         <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.1);display:flex;justify-content:space-between;align-items:center;">
           <span title="${esc(CUR?.email||'')}">${esc(CUR?.nome||'')}</span>
@@ -4499,8 +4499,8 @@ function configBackup(){
     <p class="small muted">Modo de armazenamento atual: <strong>Nuvem compartilhada (Firebase)</strong>.
     Os dados ficam salvos no servidor e são os mesmos para qualquer pessoa autorizada que abra este link, em qualquer computador.</p>
     <div style="display:flex;gap:8px;margin:16px 0;flex-wrap:wrap;">
-      <button class="btn btn-primary" onclick="exportarBackupCompleto()">⬇ Exportar backup completo (.json)</button>
-      <button class="btn" onclick="q('#backup-file-input').click()">⬆ Importar backup</button>
+      <button class="btn btn-primary" onclick="exportarBackupCompleto()">⬇ Baixar backup completo (.json)</button>
+      <button class="btn" onclick="q('#backup-file-input').click()">⬆ Restaurar backup</button>
       <input type="file" id="backup-file-input" accept=".json" style="display:none;" onchange="importarBackupCompleto(this.files[0])">
     </div>
     <div class="banner warn">⚠ Importar um backup <strong>substitui todos os dados atuais</strong> deste sistema. Exporte um backup do estado atual antes de importar, caso precise voltar atrás.</div>
@@ -4523,32 +4523,46 @@ function configBackup(){
 function formatarDataBR(iso){ const [a,m,d]=iso.split('-'); return d+'/'+m+'/'+a; }
 async function atualizarListaBackups(){ BACKUPS_CACHE = await listarBackupsAutomaticos(); renderContentOnly(); }
 function exportarBackupCompleto(){
-  const blob = new Blob([JSON.stringify(S, null, 2)], {type:'application/json'});
+  const agora = new Date();
+  const copia = JSON.parse(JSON.stringify(S));
+  copia.sessao = null; // não leva a sessão de login junto
+  copia._backupInfo = {app:'RH Registro Assis', geradoEm:agora.toISOString(), geradoPor:CUR?CUR.nome:'', colaboradores:S.colaboradores.length, examesOcup:(S.examesOcup||[]).length, uniformes:(S.uniformes||[]).length};
+  const blob = new Blob([JSON.stringify(copia)], {type:'application/json'});
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url; a.download = 'rhu_backup_'+todayISO()+'.json'; a.click();
-  URL.revokeObjectURL(url);
-  logAudit('backup','sistema','Exportou backup completo dos dados');
-  persist(); toast('Backup exportado.');
+  const hh = String(agora.getHours()).padStart(2,'0')+String(agora.getMinutes()).padStart(2,'0');
+  a.href = url; a.download = 'RH-Registro-Assis_backup_'+isoOf(agora)+'_'+hh+'.json'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+  logAudit('backup','sistema','Baixou backup completo dos dados');
+  persist(); toast('Backup baixado. Guarde o arquivo em local seguro.');
+}
+function escolherArquivoBackup(){
+  const inp = document.createElement('input'); inp.type='file'; inp.accept='.json,application/json';
+  inp.onchange = ()=>importarBackupCompleto(inp.files[0]); inp.click();
 }
 function importarBackupCompleto(file){
   if(!file) return;
-  confirmAction('Importar este backup vai SUBSTITUIR todos os dados atuais do sistema. Deseja continuar?', ()=>{
-    const reader = new FileReader();
-    reader.onload = (e)=>{
+  const reader = new FileReader();
+  reader.onload = (e)=>{
+    let novo;
+    try{
+      novo = JSON.parse(e.target.result);
+      if(!novo || !Array.isArray(novo.colaboradores) || !Array.isArray(novo.setores)) throw new Error('Arquivo não parece ser um backup válido do RH.');
+    }catch(err){ toast('Erro ao ler o backup: '+err.message, 'danger'); return; }
+    const info = novo._backupInfo || {};
+    const quando = info.geradoEm ? new Date(info.geradoEm).toLocaleString('pt-BR') : 'data não informada';
+    const resumo = `Backup de ${quando}: ${novo.colaboradores.length} colaboradores, ${(novo.atestados||[]).length} atestados, ${(novo.examesOcup||[]).length} exames ocupacionais, ${(novo.uniformes||[]).length} uniformes. Restaurar vai SUBSTITUIR todos os dados atuais do sistema por estes. Deseja continuar?`;
+    confirmAction(resumo, ()=>{
       try{
-        const novo = JSON.parse(e.target.result);
-        if(!novo.colaboradores || !Array.isArray(novo.colaboradores)) throw new Error('Arquivo não parece ser um backup válido do RHU.');
+        delete novo._backupInfo;
         S = novo; migrateState();
-        logAudit('backup','sistema','Importou backup e substituiu os dados do sistema');
-        persist(true); render(); toast('Backup importado com sucesso.');
-      }catch(err){
-        toast('Erro ao importar backup: '+err.message, 'danger');
-      }
-    };
-    reader.readAsText(file);
-  }, {confirmLabel:'Importar e substituir', title:'Importar backup'});
-  q('#backup-file-input').value='';
+        logAudit('backup','sistema','Restaurou backup ('+quando+') e substituiu os dados do sistema');
+        persist(true); render(); toast('Backup restaurado com sucesso.');
+      }catch(err){ toast('Erro ao restaurar backup: '+err.message, 'danger'); }
+    }, {confirmLabel:'Restaurar e substituir', title:'Restaurar backup'});
+  };
+  reader.readAsText(file);
+  const fi = q('#backup-file-input'); if(fi) fi.value='';
 }
 
 function configUsuarios(){
