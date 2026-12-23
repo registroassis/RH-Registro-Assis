@@ -244,10 +244,13 @@ async function agendarProximo() {
 }
 console.log(`plantão iniciado (até ${Math.round((fimPlantao - Date.now()) / 60000)} min)`);
 let ciclos = 0;
+let ultimaGeral = 0;
 const avisados = new Set();
 while (Date.now() < fimPlantao && horaUtc() < ATE_HORA_UTC) {
   if (!proximoAgendado && fimPlantao - Date.now() < 5 * 60000) await agendarProximo().catch((e) => console.log('não foi possível agendar o próximo plantão'));
   await ler(); ciclos++;
+  // atualização automática de todos a cada 25 min (cerca de 65 consultas/h; sobra folga do limite de 100 para os pedidos "Atualizar agora")
+  if (Date.now() - ultimaGeral >= 25 * 60000) { ultimaGeral = Date.now(); for (const [k] of porCod) if (!pendentes.has(k)) pendentes.set(k, '9999-auto'); }
   for (const [k] of [...pendentes.entries()].sort((a, b) => (a[1] < b[1] ? -1 : 1))) {
     const res = await atualizar(k);
     if (res === 'limite') { // avisa quem está esperando e tenta de novo quando a hora virar
