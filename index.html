@@ -244,6 +244,15 @@ legend{font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spaci
 .badge-count{background:var(--danger); color:#fff; font-size:10px; font-weight:700; border-radius:10px; padding:1px 6px; margin-left:6px;}
 
 @media print{ #sidebar,#topbar,.no-print{display:none !important;} #content{padding:0;} }
+table.planilha td{padding:5px 6px;vertical-align:middle;overflow:hidden;}
+table.planilha th{padding-left:6px;padding-right:6px;}
+table.planilha td.name-cell{white-space:normal;line-height:1.3;}
+table.planilha select.cel{padding-right:2px;}
+table.planilha .selo{white-space:normal;line-height:1.25;}
+table.planilha .cel{width:100%;min-width:0;font:inherit;font-size:12px;padding:5px 6px;border:1px solid transparent;border-radius:4px;background:transparent;color:inherit;}
+table.planilha .cel:hover{border-color:var(--line);background:#fff;}
+table.planilha .cel:focus{outline:none;border-color:var(--brass);background:#fff;box-shadow:0 0 0 2px rgba(190,150,40,.18);}
+table.planilha select.cel{appearance:auto;cursor:pointer;}
 </style>
 </head>
 <body>
@@ -4944,8 +4953,8 @@ function iniciarSincronizacaoTempoReal(){
 const EXAME_CARGOS = ['Assistente Financeiro','Auxiliar de Limpeza','Auxiliar de Registro','Auxiliar de Serviço de Cartório','Escrevente','Escrevente Notificador'];
 const EXAME_TIPOS = ['Admissional','Periódico','Mudança de função','Retorno ao trabalho','Demissional'];
 const EXAME_ASO = ['Apto','Inapto','A agendar'];
-let EXAMES_FILTER = {busca:'', situacao:''};
-let UNIF_FILTER = {busca:'', situacao:''};
+let EXAMES_FILTER = {busca:'', situacao:'', ordem:'nome'};
+let UNIF_FILTER = {busca:'', situacao:'', ordem:'nome'};
 
 function nomeSemAcento(s){ return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z\s]/g,' ').split(/\s+/).filter(w=>w && !['de','da','do','das','dos','e'].includes(w)); }
 // Liga o nome da planilha a um colaborador do RH (nome completo contido; senão primeiro nome + último sobrenome, só se for único)
@@ -5045,6 +5054,16 @@ function aplicarImportacao(tipo, wb){
   persist(true); render();
   openModal('Planilha importada', `<p><b>${novos}</b> funcionário(s) incluído(s) e <b>${atualizados}</b> atualizado(s).</p>${semPar.length?`<p class="small">Sem correspondência no cadastro de colaboradores (ficaram só pelo nome digitado): ${semPar.map(esc).join(', ')}.</p>`:''}`, `<button class="btn btn-primary" onclick="closeModal()">OK</button>`);
 }
+
+// Edição direta na tabela (como no Excel): cada célula salva sozinha ao sair dela
+function editarCelula(tipo, id, campo, valor){
+  const ex = tipo==='ex'; const item = (ex?S.examesOcup:S.uniformes).find(x=>x.id===id); if(!item) return;
+  const antes = item[campo]||''; if(String(antes)===String(valor)) return;
+  item[campo] = valor;
+  logAudit('edicao', ex?'exame':'uniforme', `${ex?'Exame':'Uniforme'} de ${nomeDoItem(item)}: ${campo} "${antes}" → "${valor}"`);
+  persist();
+  const y = window.scrollY; renderContentOnly(); window.scrollTo(0,y);
+}
 function seloSit(s){ return `<span class="selo c-${s.tone}">${esc(s.txt)}</span>`; }
 const SIT_FILTROS = [['','Todas'],['vencido','Vencido'],['agendar','Agendar agora'],['proximo','Próximo do vencimento'],['breve','Vence em até 90 dias'],['emdia','Em dia'],['sem','Sem data']];
 
@@ -5067,7 +5086,7 @@ function viewExames(){
   let list = todos.map(e=>({e, s:situacaoExame(e)}));
   if(EXAMES_FILTER.situacao) list = list.filter(x=>x.s.k===EXAMES_FILTER.situacao);
   if(EXAMES_FILTER.busca) list = list.filter(x=>nomeSemAcento(nomeDoItem(x.e)).join(' ').includes(nomeSemAcento(EXAMES_FILTER.busca).join(' ')));
-  list.sort((a,b)=>a.s.ord-b.s.ord);
+  list.sort((a,b)=> EXAMES_FILTER.ordem==='venc' ? a.s.ord-b.s.ord : nomeDoItem(a.e).localeCompare(nomeDoItem(b.e),'pt-BR'));
   const cont = resumoSituacoes(todos, situacaoExame);
   return `
   <div class="section-head">
@@ -5078,19 +5097,27 @@ function viewExames(){
   <div class="filters-bar">
     <div class="field"><label>Buscar</label><input value="${esc(EXAMES_FILTER.busca)}" placeholder="Nome" id="ex-busca" oninput="EXAMES_FILTER.busca=this.value;renderContentOnly();focoBusca('ex-busca')"></div>
     <div class="field"><label>Situação</label><select onchange="EXAMES_FILTER.situacao=this.value;renderContentOnly()">${SIT_FILTROS.map(([v,l])=>`<option value="${v}" ${EXAMES_FILTER.situacao===v?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="field"><label>Ordenar por</label><select onchange="EXAMES_FILTER.ordem=this.value;renderContentOnly()"><option value="nome" ${EXAMES_FILTER.ordem==='nome'?'selected':''}>Nome</option><option value="venc" ${EXAMES_FILTER.ordem==='venc'?'selected':''}>Vencimento mais próximo</option></select></div>
     <div class="field"><label>Avisar com antecedência de</label><select onchange="S.config.diasAlertaExames=Number(this.value);persist();render()">${[15,30,45,60,90].map(n=>`<option value="${n}" ${diasAlertaExames()===n?'selected':''}>${n} dias</option>`).join('')}</select></div>
     <button class="btn btn-sm" onclick="exportCSV(examesParaCSV(),'exames-ocupacionais.csv')">Exportar CSV</button>
   </div>
-  <div class="card"><div class="table-wrap"><table>
-    <thead><tr><th>Colaborador</th><th>Cargo</th><th>Tipo</th><th>Realizado em</th><th>Vence em</th><th>Situação</th><th>ASO</th><th></th></tr></thead>
-    <tbody>${list.map(({e,s})=>`<tr>
-      <td class="name-cell">${esc(nomeDoItem(e))}${e.obs?` <span title="${esc(e.obs)}" style="cursor:help;">⚠️</span>`:''}</td>
-      <td class="small">${esc(e.cargo||'—')}</td><td class="small">${esc(e.tipo||'—')}</td>
-      <td>${e.dataRealizacao?fmtD(parseD(e.dataRealizacao)):'—'}</td><td>${s.venc?fmtD(s.venc):'—'}</td>
-      <td>${seloSit(s)}</td><td class="small">${esc(e.aso||'—')}</td>
-      <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary" onclick="registrarExame('${e.id}')">Registrar exame</button> <button class="btn btn-sm btn-ghost" onclick="abrirFormExame('${e.id}')">Editar</button> <button class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="excluirExame('${e.id}')">Excluir</button></td>
-    </tr>`).join('') || `<tr><td colspan="8"><div class="empty-state">Nenhum funcionário nesta lista. Use <b>Importar planilha</b> ou <b>+ Incluir funcionário</b>.</div></td></tr>`}</tbody>
-  </table></div></div>`;
+  <div class="card"><div class="table-wrap"><table class="planilha" style="table-layout:fixed;width:100%;"><colgroup><col style="width:17%"><col style="width:15%"><col style="width:10%"><col style="width:13%"><col style="width:8%"><col style="width:14%"><col style="width:8%"><col style="width:12%"><col style="width:3%"></colgroup>
+    <thead><tr><th>Colaborador</th><th>Cargo</th><th>Tipo</th><th>Realizado em</th><th>Vence em</th><th>Situação</th><th>ASO</th><th>Observações</th><th></th></tr></thead>
+    <tbody>${list.map(({e,s})=>{
+      const cargos = EXAME_CARGOS.includes(e.cargo)||!e.cargo ? EXAME_CARGOS : [...EXAME_CARGOS, e.cargo];
+      const tipos = EXAME_TIPOS.includes(e.tipo)||!e.tipo ? EXAME_TIPOS : [...EXAME_TIPOS, e.tipo];
+      return `<tr>
+      <td class="name-cell">${e.colaboradorId && S.colaboradores.find(c=>c.id===e.colaboradorId) ? esc(nomeDoItem(e)) : `<input class="cel" value="${esc(e.nome||'')}" onchange="editarCelula('ex','${e.id}','nome',this.value)">`}</td>
+      <td><select class="cel" onchange="editarCelula('ex','${e.id}','cargo',this.value)"><option value="">—</option>${cargos.map(c=>`<option ${e.cargo===c?'selected':''}>${esc(c)}</option>`).join('')}</select></td>
+      <td><select class="cel" onchange="editarCelula('ex','${e.id}','tipo',this.value)">${tipos.map(t=>`<option ${e.tipo===t?'selected':''}>${esc(t)}</option>`).join('')}</select></td>
+      <td><input class="cel" type="date" value="${e.dataRealizacao||''}" onchange="editarCelula('ex','${e.id}','dataRealizacao',this.value)"></td>
+      <td>${s.venc?fmtD(s.venc):'—'}</td><td>${seloSit(s)}</td>
+      <td><select class="cel" onchange="editarCelula('ex','${e.id}','aso',this.value)"><option value="">—</option>${EXAME_ASO.map(t=>`<option ${e.aso===t?'selected':''}>${t}</option>`).join('')}</select></td>
+      <td><input class="cel" value="${esc(e.obs||'')}" placeholder="—" onchange="editarCelula('ex','${e.id}','obs',this.value)"></td>
+      <td><button class="btn btn-sm btn-ghost" style="color:var(--danger);" title="Remover da lista" onclick="excluirExame('${e.id}')">✕</button></td>
+    </tr>`;}).join('') || `<tr><td colspan="9"><div class="empty-state">Nenhum funcionário nesta lista. Use <b>Importar planilha</b> ou <b>+ Incluir funcionário</b>.</div></td></tr>`}</tbody>
+  </table></div></div>
+  <p class="small muted" style="margin-top:8px;">Clique direto nas células para alterar, como no Excel. Tudo é salvo sozinho.</p>`;
 }
 function examesParaCSV(){
   const rows = [['Colaborador','Cargo','Tipo','Realizado em','Vence em','Situação','ASO','Observações']];
@@ -5156,7 +5183,7 @@ function viewUniformes(){
   let list = todos.map(u=>({u, s:situacaoUniforme(u)}));
   if(UNIF_FILTER.situacao) list = list.filter(x=>x.s.k===UNIF_FILTER.situacao);
   if(UNIF_FILTER.busca) list = list.filter(x=>nomeSemAcento(nomeDoItem(x.u)).join(' ').includes(nomeSemAcento(UNIF_FILTER.busca).join(' ')));
-  list.sort((a,b)=>a.s.ord-b.s.ord);
+  list.sort((a,b)=> UNIF_FILTER.ordem==='venc' ? a.s.ord-b.s.ord : nomeDoItem(a.u).localeCompare(nomeDoItem(b.u),'pt-BR'));
   const cont = resumoSituacoes(todos, situacaoUniforme);
   return `
   <div class="section-head">
@@ -5167,17 +5194,21 @@ function viewUniformes(){
   <div class="filters-bar">
     <div class="field"><label>Buscar</label><input value="${esc(UNIF_FILTER.busca)}" placeholder="Nome" id="un-busca" oninput="UNIF_FILTER.busca=this.value;renderContentOnly();focoBusca('un-busca')"></div>
     <div class="field"><label>Situação</label><select onchange="UNIF_FILTER.situacao=this.value;renderContentOnly()">${SIT_FILTROS.filter(([v])=>v!=='agendar').map(([v,l])=>`<option value="${v}" ${UNIF_FILTER.situacao===v?'selected':''}>${l==='Vence em até 90 dias'?'Renova em até 90 dias':l}</option>`).join('')}</select></div>
+    <div class="field"><label>Ordenar por</label><select onchange="UNIF_FILTER.ordem=this.value;renderContentOnly()"><option value="nome" ${UNIF_FILTER.ordem==='nome'?'selected':''}>Nome</option><option value="venc" ${UNIF_FILTER.ordem==='venc'?'selected':''}>Vencimento mais próximo</option></select></div>
     <div class="field"><label>Avisar com antecedência de</label><select onchange="S.config.diasAlertaUniformes=Number(this.value);persist();render()">${[30,45,60,90].map(n=>`<option value="${n}" ${diasAlertaUniformes()===n?'selected':''}>${n} dias</option>`).join('')}</select></div>
     <button class="btn btn-sm" onclick="exportCSV(uniformesParaCSV(),'uniformes.csv')">Exportar CSV</button>
   </div>
-  <div class="card"><div class="table-wrap"><table>
+  <div class="card"><div class="table-wrap"><table class="planilha" style="table-layout:fixed;width:100%;"><colgroup><col style="width:30%"><col style="width:13%"><col style="width:17%"><col style="width:14%"><col style="width:14%"><col style="width:12%"></colgroup>
     <thead><tr><th>Colaborador</th><th>Grupo</th><th>Última renovação</th><th>Próxima renovação</th><th>Situação</th><th></th></tr></thead>
     <tbody>${list.map(({u,s})=>`<tr>
-      <td class="name-cell">${esc(nomeDoItem(u))}</td><td class="small">${esc(u.grupo||'Colaborador')}</td>
-      <td>${u.ultimaRenovacao?fmtD(parseD(u.ultimaRenovacao)):'—'}</td><td>${s.venc?fmtD(s.venc):'—'}</td><td>${seloSit(s)}</td>
-      <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary" onclick="renovarUniforme('${u.id}')">Renovado</button> <button class="btn btn-sm btn-ghost" onclick="abrirFormUniforme('${u.id}')">Editar</button> <button class="btn btn-sm btn-ghost" style="color:var(--danger);" onclick="excluirUniforme('${u.id}')">Excluir</button></td>
-    </tr>`).join('') || `<tr><td colspan="6"><div class="empty-state">Nenhum funcionário nesta lista.</div></td></tr>`}</tbody>
-  </table></div></div>`;
+      <td class="name-cell">${u.colaboradorId && S.colaboradores.find(c=>c.id===u.colaboradorId) ? esc(nomeDoItem(u)) : `<input class="cel" value="${esc(u.nome||'')}" onchange="editarCelula('un','${u.id}','nome',this.value)">`}</td>
+      <td><select class="cel" onchange="editarCelula('un','${u.id}','grupo',this.value)">${['Colaborador','Estagiário'].map(t=>`<option ${(u.grupo||'Colaborador')===t?'selected':''}>${t}</option>`).join('')}</select></td>
+      <td><input class="cel" type="date" value="${u.ultimaRenovacao||''}" onchange="editarCelula('un','${u.id}','ultimaRenovacao',this.value)"></td>
+      <td>${s.venc?fmtD(s.venc):'—'}</td><td>${seloSit(s)}</td>
+      <td style="white-space:nowrap;"><button class="btn btn-sm btn-primary" title="Marca a renovação com a data de hoje" onclick="renovarUniforme('${u.id}')">Renovado</button> <button class="btn btn-sm btn-ghost" style="color:var(--danger);" title="Remover da lista" onclick="excluirUniforme('${u.id}')">✕</button></td>
+    </tr>`).join('') || `<tr><td colspan="6"><div class="empty-state">Nenhum funcionário nesta lista. Use <b>Importar planilha</b> ou <b>+ Incluir funcionário</b>.</div></td></tr>`}</tbody>
+  </table></div></div>
+  <p class="small muted" style="margin-top:8px;">Clique direto nas células para alterar, como no Excel. Tudo é salvo sozinho.</p>`;
 }
 function uniformesParaCSV(){
   const rows = [['Colaborador','Grupo','Última renovação','Próxima renovação','Situação']];
@@ -5209,14 +5240,11 @@ function salvarUniforme(id){
 }
 function renovarUniforme(id){
   const u = S.uniformes.find(x=>x.id===id);
-  const body = `<form id="f-unif-ren"><p class="small muted" style="margin-top:0;">A próxima renovação será 1 ano depois desta data.</p><div class="field"><label>Data da renovação *</label><input type="date" name="ultimaRenovacao" value="${todayISO()}" required></div></form>`;
-  openModal('Uniforme renovado — '+esc(nomeDoItem(u)), body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="confirmarRenovacaoUniforme('${id}')">Confirmar</button>`);
-}
-function confirmarRenovacaoUniforme(id){
-  const form = q('#f-unif-ren'); if(!form.reportValidity()) return; const d = fieldsToObj(form);
-  const u = S.uniformes.find(x=>x.id===id); const antes = u.ultimaRenovacao||'sem data'; u.ultimaRenovacao = d.ultimaRenovacao;
-  logAudit('edicao','uniforme',`Renovou uniforme de ${nomeDoItem(u)} em ${d.ultimaRenovacao} (anterior: ${antes})`);
-  persist(); closeModal(); render(); toast('Renovação registrada.');
+  confirmAction(`Marcar o uniforme de ${nomeDoItem(u)} como renovado hoje (${fmtD(hojeLocal())})? A próxima renovação será daqui a 1 ano. Para outra data, altere direto na coluna "Última renovação".`, ()=>{
+    const antes = u.ultimaRenovacao||'sem data'; u.ultimaRenovacao = todayISO();
+    logAudit('edicao','uniforme',`Renovou uniforme de ${nomeDoItem(u)} em ${u.ultimaRenovacao} (anterior: ${antes})`);
+    persist(); render(); toast('Renovação registrada.');
+  }, {confirmLabel:'Renovado hoje'});
 }
 function excluirUniforme(id){
   const u = S.uniformes.find(x=>x.id===id);
