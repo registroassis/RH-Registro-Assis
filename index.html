@@ -3048,7 +3048,7 @@ function viewFeriasProgramacao(){
   return `
   <div class="section-head">
     <div><h2>Programação de férias</h2><div class="section-desc">Registre, aprove e acompanhe a programação — o sistema verifica conflitos automaticamente</div></div>
-    <button class="btn btn-primary" onclick="abrirFormFerias()">+ Programar férias</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn" onclick="escolherEscala()">📄 Importar escala (PDF/Excel)</button><button class="btn btn-primary" onclick="abrirFormFerias()">+ Programar férias</button></div>
   </div>
   ${conflitos.length? `<div class="banner warn"><strong>⚠ CONFLITO DE FÉRIAS</strong><br>${conflitos.slice(0,5).map(cf=>`Não é recomendado manter ${esc(cf.ca.nome)} e ${esc(cf.cb.nome)} de férias no mesmo período — ambos pertencem ao setor <strong>${esc(cf.setorNome)}</strong>.`).join('<br>')}${conflitos.length>5?`<br>+ ${conflitos.length-5} outro(s) conflito(s).`:''}</div>` : `<div class="banner info">Nenhum conflito de férias detectado no momento.</div>`}
   <div class="filters-bar">
@@ -5635,6 +5635,107 @@ function painelVencimentosDash(){
     <div class="card card-pad"><div class="section-head" style="margin-bottom:10px;"><h3 style="font-size:15px;">👔 Uniformes a renovar (${un.length})</h3><a href="#" onclick="navigate('uniformes');return false;" class="small">Abrir →</a></div>${lista(un,'Nenhum uniforme vencido ou perto de vencer.','uniformes',x=>nomeDoItem(x.u),'Renovar até')}</div>
   </div>
 `;
+}
+
+// ===================== IMPORTAR ESCALA DE FÉRIAS (PDF da escala, ou planilha Excel) =====================
+function pdfLinhas(items){ // junta os pedacinhos de texto do PDF em linhas (tolerância de altura) e separa colunas pelo espaço
+  const lin = [];
+  items.filter(i=>i.str!=='' || true).forEach(i=>{ const y = i.y; let l = lin.find(x=>Math.abs(x.y-y)<=3); if(!l){ l = {y, it:[]}; lin.push(l); } l.it.push(i); });
+  lin.sort((a,b)=>b.y-a.y);
+  return lin.map(l=>{ l.it.sort((a,b)=>a.x-b.x); let t = '', fim = null;
+    l.it.forEach(i=>{ if(fim!=null && i.x-fim>2.5 && !/^\s/.test(i.str) && !/\s$/.test(t)) t += (i.x-fim>20?'   ':' '); t += i.str; fim = i.x + (i.w||0); });
+    return t.replace(/\s+/g,' ').trim(); });
+}
+function periodosDoTexto(linhas){
+  const txt = linhas.join('\n'); const base = Number((txt.match(/Escala de F[eé]rias\s+(\d{4})/i)||[])[1]) || 2027;
+  const re = /([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ ]*?)\s+(\d{2})\/(\d{2})(?:\/(\d{2,4}))?\s+a\s+(\d{2})\/(\d{2})(?:\/(\d{2,4}))?\s+(\d+)\s*dias/g;
+  const re2 = /([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ ]*?)\s*[—–-]\s*(\d{2})\/(\d{2})(?:\/(\d{2,4}))?\s+a\s+(\d{2})\/(\d{2})(?:\/(\d{2,4}))?\s*\((\d+)\s*dias\)/g;
+  const out = new Map();
+  const ano = (a)=> a? (a.length===2? 2000+Number(a) : Number(a)) : null;
+  const add = (m)=>{
+    const nome = m[1].trim(), d1 = +m[2], m1 = +m[3], a1 = ano(m[4]), d2 = +m[5], m2 = +m[6], a2 = ano(m[7]), dias = +m[8];
+    let yi, yf;
+    if(a1){ yi = a1; yf = a2 || (m2*100+d2 < m1*100+d1 ? yi+1 : yi); }
+    else if(a2){ yf = a2; yi = (m1*100+d1 > m2*100+d2) ? yf-1 : yf; }
+    else { yi = base; yf = (m2*100+d2 < m1*100+d1) ? yi+1 : yi; }
+    const iso = (y,mo,d)=> y+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+    const p = {nome, inicio: iso(yi,m1,d1), fim: iso(yf,m2,d2), dias};
+    out.set(nome+'|'+p.inicio+'|'+p.fim, p);
+  };
+  linhas.forEach(l=>{ for(const m of l.matchAll(re)) add(m); for(const m of l.matchAll(re2)) add(m); });
+  return [...out.values()].sort((a,b)=>a.inicio.localeCompare(b.inicio) || a.nome.localeCompare(b.nome,'pt-BR'));
+}
+async function carregarPdfJs(){
+  if(window.pdfjsLib) return window.pdfjsLib;
+  await new Promise((ok,err)=>{ const s = document.createElement('script'); s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'; s.onload=ok; s.onerror=()=>err(new Error('Não consegui carregar o leitor de PDF.')); document.head.appendChild(s); });
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  return window.pdfjsLib;
+}
+async function lerEscalaPdf(buf){
+  const lib = await carregarPdfJs(); const pdf = await lib.getDocument({data:new Uint8Array(buf)}).promise; let linhas = [];
+  for(let p=1;p<=pdf.numPages;p++){ const tc = await (await pdf.getPage(p)).getTextContent(); linhas = linhas.concat(pdfLinhas(tc.items.map(i=>({str:i.str, x:i.transform[4], y:i.transform[5], w:i.width})))); }
+  return periodosDoTexto(linhas);
+}
+function lerEscalaPlanilha(wb){ // colunas: Colaborador | Início | Fim | Dias
+  const aba = wb.Sheets[wb.SheetNames[0]]; const rows = XLSX.utils.sheet_to_json(aba, {header:1, raw:true, defval:'', cellDates:true});
+  const h = rows.findIndex(r=>r.some(c=>/^(colaborador|nome)/.test(normTxt(c)))); if(h<0) return [];
+  const col = (re)=> rows[h].findIndex(c=>re.test(normTxt(c)));
+  const iN = col(/^(colaborador|nome)/), iI = col(/inicio|saida|sa[ií]da/), iF = col(/^fim|retorno/), iD = col(/^dias/);
+  return rows.slice(h+1).map(r=>({nome:String(r[iN]||'').trim(), inicio:dataDaCelula(r[iI]), fim:dataDaCelula(r[iF]), dias:Number(r[iD])||0})).filter(p=>p.nome && p.inicio);
+}
+function escolherEscala(){
+  const inp = document.createElement('input'); inp.type='file'; inp.accept='.pdf,.xlsx,.xls';
+  inp.onchange = async ()=>{ const f = inp.files[0]; if(!f) return; toast('Lendo a escala…');
+    try{ const buf = await f.arrayBuffer(); let per;
+      if(/\.pdf$/i.test(f.name)) per = await lerEscalaPdf(buf); else per = lerEscalaPlanilha(XLSX.read(buf,{type:'array',cellDates:true}));
+      if(!per.length){ toast('Não encontrei nenhum período de férias nesse arquivo.','danger'); return; }
+      previaEscala(per, f.name);
+    }catch(e){ console.error(e); toast('Não consegui ler a escala: '+(e.message||e),'danger'); } };
+  inp.click();
+}
+let ESCALA_PLANO = null;
+function acharColabEscala(nome){ // nome de uma palavra só (ex.: "Luiza") = primeiro nome exato, sem confundir com "Ana Luiza"
+  const c = acharColabPorNome(nome); if(c) return c;
+  const t = nomeSemAcento(nome); if(t.length!==1) return null;
+  const r = S.colaboradores.filter(x=>nomeSemAcento(x.nome)[0]===t[0]); return r.length===1 ? r[0] : null;
+}
+function planejarEscala(periodos){
+  const novos = [], mantidos = [], cancelar = [], semPar = new Set(); const porColab = new Map();
+  periodos.forEach(p=>{ const c = acharColabEscala(p.nome); if(!c){ semPar.add(p.nome); return; } if(!porColab.has(c.id)) porColab.set(c.id, {c, lista:[]}); porColab.get(c.id).lista.push(p); });
+  porColab.forEach(({c, lista})=>{
+    const antigos = S.ferias.filter(f=>f.colaboradorId===c.id && ['Programada','Sugestão'].includes(f.status) && f.dataSaida && f.dataSaida>='2026-12-15');
+    const usados = new Set();
+    lista.forEach(p=>{
+      const igual = antigos.find(f=>!usados.has(f.id) && f.dataSaida===p.inicio && Number(f.diasGozados)===Number(p.dias));
+      if(igual){ usados.add(igual.id); mantidos.push({c, p, f:igual}); } else novos.push({c, p});
+    });
+    antigos.filter(f=>!usados.has(f.id)).forEach(f=>cancelar.push({c, f}));
+  });
+  return {novos, mantidos, cancelar, semPar:[...semPar]};
+}
+function previaEscala(periodos, arquivo){
+  const pl = ESCALA_PLANO = planejarEscala(periodos);
+  const per = (ini,fim)=> fmtD(parseD(ini))+' a '+fmtD(parseD(fim));
+  const fimDe = (f)=> isoOf(addDays(parseD(f.dataSaida), Number(f.diasGozados||1)-1));
+  const body = `<p style="margin-top:0;">Arquivo: <b>${esc(arquivo)}</b> · ${periodos.length} período(s) de férias encontrados.</p>
+  <div class="grid grid-3" style="margin-bottom:12px;"><div class="card stat-card accent-success"><div class="label">Novos</div><div class="value">${pl.novos.length}</div></div><div class="card stat-card"><div class="label">Já estavam certos</div><div class="value">${pl.mantidos.length}</div></div><div class="card stat-card accent-warning"><div class="label">Programações antigas a cancelar</div><div class="value">${pl.cancelar.length}</div></div></div>
+  ${pl.semPar.length?`<div class="banner warn">Nomes que não achei no cadastro (não serão importados): <b>${pl.semPar.map(esc).join(', ')}</b>.</div>`:''}
+  <div class="table-wrap" style="max-height:300px;overflow:auto;"><table><thead><tr><th>Colaborador</th><th>Período</th><th>Dias</th><th>O que acontece</th></tr></thead><tbody>
+  ${pl.novos.map(x=>`<tr><td class="name-cell">${esc(x.c.nome)}</td><td>${per(x.p.inicio,x.p.fim)}</td><td>${x.p.dias}</td><td>${selo('Nova programação','success')}</td></tr>`).join('')}
+  ${pl.mantidos.map(x=>`<tr><td class="name-cell">${esc(x.c.nome)}</td><td>${per(x.p.inicio,x.p.fim)}</td><td>${x.p.dias}</td><td>${selo('Já existe igual','neutral')}</td></tr>`).join('')}
+  ${pl.cancelar.map(x=>`<tr><td class="name-cell">${esc(x.c.nome)}</td><td>${per(x.f.dataSaida, fimDe(x.f))}</td><td>${x.f.diasGozados||'—'}</td><td>${selo('Será cancelada (não está na escala)','warning')}</td></tr>`).join('')}
+  </tbody></table></div>
+  <p class="small muted">Antes de aplicar, vale baixar um backup (botão <b>⬇ Backup</b> no menu). Programações canceladas ficam no histórico com status "Cancelada"; férias já gozadas ou em gozo não são mexidas.</p>`;
+  openModal('Atualizar programação com a escala', body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="aplicarEscala()" ${pl.novos.length+pl.cancelar.length? '' : 'disabled'}>Aplicar escala</button>`, true);
+}
+function aplicarEscala(){
+  const pl = ESCALA_PLANO; if(!pl) return; const hoje = todayISO(); let n = 0;
+  pl.cancelar.forEach(({f})=>{ f.status = 'Cancelada'; f.observacao = ((f.observacao||'')+' [Cancelada em '+fmtD(parseD(hoje))+': não consta na escala de férias importada]').trim(); });
+  pl.novos.forEach(({c,p},i)=>{
+    const ini = parseD(p.inicio);
+    S.ferias.push({id:'f'+Date.now()+'-'+i, colaboradorId:c.id, ano:ini.getFullYear(), mesProgramado:MESES[ini.getMonth()], backupId:'', dataSaida:p.inicio, diasGozados:p.dias, status:'Programada', observacao:'Escala de férias (importada em '+fmtD(parseD(hoje))+')', origem:'escala-importada', criadoPor:CUR?CUR.nome:'', criadoEm:new Date().toISOString()}); n++; });
+  logAudit('importacao','ferias', `Importou escala de férias: ${n} nova(s), ${pl.mantidos.length} já existente(s), ${pl.cancelar.length} cancelada(s)`);
+  atualizarStatusFeriasAutomatico(S); persist(true); ESCALA_PLANO = null; closeModal(); render(); toast('Programação atualizada com a escala.');
 }
 
 // ===================== DESCRITIVO DE FUNÇÕES (checklist de atividades, backups e cobertura de férias) =====================
