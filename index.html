@@ -5707,7 +5707,8 @@ function planejarEscala(periodos){
     const usados = new Set();
     lista.forEach(p=>{
       const igual = antigos.find(f=>!usados.has(f.id) && f.dataSaida===p.inicio && Number(f.diasGozados)===Number(p.dias));
-      if(igual){ usados.add(igual.id); mantidos.push({c, p, f:igual}); } else novos.push({c, p});
+      const quase = igual ? null : S.ferias.find(f=>f.colaboradorId===c.id && f.status!=='Cancelada' && f.dataSaida && Number(f.diasGozados)===Number(p.dias) && Math.abs((parseD(f.dataSaida)-parseD(p.inicio))/86400000)<=1);
+      if(igual){ usados.add(igual.id); mantidos.push({c, p, f:igual}); } else if(quase){ usados.add(quase.id); mantidos.push({c, p, f:quase}); } else novos.push({c, p});
     });
     antigos.filter(f=>!usados.has(f.id)).forEach(f=>cancelar.push({c, f}));
   });
@@ -5723,18 +5724,18 @@ function previaEscala(periodos, arquivo){
   <div class="table-wrap" style="max-height:300px;overflow:auto;"><table><thead><tr><th>Colaborador</th><th>Período</th><th>Dias</th><th>O que acontece</th></tr></thead><tbody>
   ${pl.novos.map(x=>`<tr><td class="name-cell">${esc(x.c.nome)}</td><td>${per(x.p.inicio,x.p.fim)}</td><td>${x.p.dias}</td><td>${selo('Nova programação','success')}</td></tr>`).join('')}
   ${pl.mantidos.map(x=>`<tr><td class="name-cell">${esc(x.c.nome)}</td><td>${per(x.p.inicio,x.p.fim)}</td><td>${x.p.dias}</td><td>${selo('Já existe igual','neutral')}</td></tr>`).join('')}
-  ${pl.cancelar.map(x=>`<tr><td class="name-cell">${esc(x.c.nome)}</td><td>${per(x.f.dataSaida, fimDe(x.f))}</td><td>${x.f.diasGozados||'—'}</td><td>${selo('Será cancelada (não está na escala)','warning')}</td></tr>`).join('')}
+  ${pl.cancelar.map(x=>`<tr><td class="name-cell">${esc(x.c.nome)}</td><td>${per(x.f.dataSaida, fimDe(x.f))}</td><td>${x.f.diasGozados||'—'}</td><td>${selo('Será removida (não está na escala)','warning')}</td></tr>`).join('')}
   </tbody></table></div>
-  <p class="small muted">Antes de aplicar, vale baixar um backup (botão <b>⬇ Backup</b> no menu). Programações canceladas ficam no histórico com status "Cancelada"; férias já gozadas ou em gozo não são mexidas.</p>`;
+  <p class="small muted">Antes de aplicar, vale baixar um backup (botão <b>⬇ Backup</b> no menu). As programações antigas que não estão na escala são removidas e substituídas pelas da escala; férias já gozadas ou em gozo não são mexidas.</p>`;
   openModal('Atualizar programação com a escala', body, `<button class="btn" onclick="closeModal()">Cancelar</button><button class="btn btn-primary" onclick="aplicarEscala()" ${pl.novos.length+pl.cancelar.length? '' : 'disabled'}>Aplicar escala</button>`, true);
 }
 function aplicarEscala(){
   const pl = ESCALA_PLANO; if(!pl) return; const hoje = todayISO(); let n = 0;
-  pl.cancelar.forEach(({f})=>{ f.status = 'Cancelada'; f.observacao = ((f.observacao||'')+' [Cancelada em '+fmtD(parseD(hoje))+': não consta na escala de férias importada]').trim(); });
+  const remover = new Set(pl.cancelar.map(x=>x.f.id)); S.ferias = S.ferias.filter(f=>!remover.has(f.id));
   pl.novos.forEach(({c,p},i)=>{
     const ini = parseD(p.inicio);
     S.ferias.push({id:'f'+Date.now()+'-'+i, colaboradorId:c.id, ano:ini.getFullYear(), mesProgramado:MESES[ini.getMonth()], backupId:'', dataSaida:p.inicio, diasGozados:p.dias, status:'Programada', observacao:'Escala de férias (importada em '+fmtD(parseD(hoje))+')', origem:'escala-importada', criadoPor:CUR?CUR.nome:'', criadoEm:new Date().toISOString()}); n++; });
-  logAudit('importacao','ferias', `Importou escala de férias: ${n} nova(s), ${pl.mantidos.length} já existente(s), ${pl.cancelar.length} cancelada(s)`);
+  logAudit('importacao','ferias', `Importou escala de férias: ${n} nova(s), ${pl.mantidos.length} já existente(s), ${pl.cancelar.length} removida(s)`);
   atualizarStatusFeriasAutomatico(S); persist(true); ESCALA_PLANO = null; closeModal(); render(); toast('Programação atualizada com a escala.');
 }
 
