@@ -3048,7 +3048,7 @@ function viewFeriasProgramacao(){
   return `
   <div class="section-head">
     <div><h2>Programação de férias</h2><div class="section-desc">Registre, aprove e acompanhe a programação — o sistema verifica conflitos automaticamente</div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn" onclick="escolherEscala()">📄 Importar escala (PDF/Excel)</button><button class="btn btn-primary" onclick="abrirFormFerias()">+ Programar férias</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn" onclick="escolherEscala()">📄 Importar escala (PDF/Excel)</button><button class="btn" style="color:var(--danger);" onclick="limparEscalaAntiga()">🗑 Tirar escala antiga</button><button class="btn btn-primary" onclick="abrirFormFerias()">+ Programar férias</button></div>
   </div>
   ${conflitos.length? `<div class="banner warn"><strong>⚠ CONFLITO DE FÉRIAS</strong><br>${conflitos.slice(0,5).map(cf=>`Não é recomendado manter ${esc(cf.ca.nome)} e ${esc(cf.cb.nome)} de férias no mesmo período — ambos pertencem ao setor <strong>${esc(cf.setorNome)}</strong>.`).join('<br>')}${conflitos.length>5?`<br>+ ${conflitos.length-5} outro(s) conflito(s).`:''}</div>` : `<div class="banner info">Nenhum conflito de férias detectado no momento.</div>`}
   <div class="filters-bar">
@@ -5682,6 +5682,15 @@ function lerEscalaPlanilha(wb){ // colunas: Colaborador | Início | Fim | Dias
   const col = (re)=> rows[h].findIndex(c=>re.test(normTxt(c)));
   const iN = col(/^(colaborador|nome)/), iI = col(/inicio|saida|sa[ií]da/), iF = col(/^fim|retorno/), iD = col(/^dias/);
   return rows.slice(h+1).map(r=>({nome:String(r[iN]||'').trim(), inicio:dataDaCelula(r[iI]), fim:dataDaCelula(r[iF]), dias:Number(r[iD])||0})).filter(p=>p.nome && p.inicio);
+}
+function limparEscalaAntiga(){
+  const lista = S.ferias.filter(f=>['Programada','Sugestão'].includes(f.status) && f.dataSaida && f.dataSaida>='2026-12-15');
+  if(!lista.length){ toast('Não há programação futura para tirar.'); return; }
+  confirmAction(`Tirar a escala antiga? Isso REMOVE ${lista.length} programação(ões) futura(s) (status Programada ou Sugestão, a partir de 15/12/2026). Férias concluídas ou em gozo não são mexidas. Vale baixar o ⬇ Backup antes. Não pode ser desfeito.`, ()=>{
+    const ids = new Set(lista.map(f=>f.id)); S.ferias = S.ferias.filter(f=>!ids.has(f.id));
+    logAudit('remocao','ferias', `Tirou a escala antiga: ${lista.length} programação(ões) futura(s) removida(s)`);
+    atualizarStatusFeriasAutomatico(S); persist(true); closeModal(); render(); toast(lista.length+' programação(ões) removida(s).');
+  }, {confirmLabel:'Tirar escala antiga'});
 }
 function escolherEscala(){
   const inp = document.createElement('input'); inp.type='file'; inp.accept='.pdf,.xlsx,.xls';
